@@ -1507,6 +1507,12 @@ function ActiveConversationPane({
 			{sponsorshipModal === "form" && (
 				<DealFormModal
 					interestId={thread.id}
+					proposalId={thread.rawThread?.proposalId || thread.rawThread?.sponsorshipProposalId || undefined}
+					campaignId={thread.rawThread?.campaignId || undefined}
+					proposalName={
+						thread.rawThread?.proposalName ||
+						(thread.title && thread.title !== "Sponsorship" && thread.title !== "Campaign Chat" ? thread.title : undefined)
+					}
 					deal={sponsorshipDeal}
 					onClose={() => setSponsorshipModal(null)}
 					onSaved={(saved) => {

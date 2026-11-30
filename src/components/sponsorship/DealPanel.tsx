@@ -19,6 +19,8 @@ import {
 	getSponsorshipDealReport,
 	upsertSponsorshipDealReport,
 	getSponsorshipProposalDetail,
+	getPublishedSponsorshipDetail,
+	getMySponsorshipChats,
 	getHostCommunityProfile,
 	getCampaignDetail,
 	getPublishedCampaignDetail,
@@ -295,6 +297,7 @@ export function DealFormModal({
 	interestId,
 	proposalId,
 	campaignId,
+	proposalName,
 	deal,
 	onClose,
 	onSaved,
@@ -302,6 +305,7 @@ export function DealFormModal({
 	interestId: string
 	proposalId?: string
 	campaignId?: string
+	proposalName?: string
 	deal: SponsorshipDeal | null
 	onClose: () => void
 	onSaved: (deal: SponsorshipDeal) => void
@@ -320,7 +324,10 @@ export function DealFormModal({
 					barterElements: deal.barterElements ?? "",
 					additionalNotes: (deal as any).additionalNotes ?? (deal as any).otherTerms ?? "",
 				}
-			: EMPTY_FORM,
+			: {
+					...EMPTY_FORM,
+					projectName: proposalName || "",
+				},
 	)
 	const [campaignData, setCampaignData] = useState<{
 		goal?: string
@@ -332,9 +339,17 @@ export function DealFormModal({
 	const isCampaignDeal = !!campaignId
 
 	useEffect(() => {
+		if (proposalName && !deal) {
+			setForm((f) => (f.projectName ? f : { ...f, projectName: proposalName }))
+		}
+	}, [proposalName, deal])
+
+	useEffect(() => {
 		if (proposalId) {
 			Promise.all([
-				getSponsorshipProposalDetail(proposalId).catch(() => null),
+				getSponsorshipProposalDetail(proposalId)
+					.catch(() => getPublishedSponsorshipDetail(proposalId))
+					.catch(() => null),
 				getHostCommunityProfile().catch(() => null),
 			]).then(([proposal, community]) => {
 				if (proposal) {
@@ -344,7 +359,7 @@ export function DealFormModal({
 					}
 					setForm((f) => ({
 						...f,
-						projectName: f.projectName || proposal.name || "",
+						projectName: f.projectName || proposal.name || proposalName || "",
 						startDate: f.startDate || (proposal.eventDate ? proposal.eventDate.slice(0, 10) : ""),
 						endDate: f.endDate || (proposal.eventEndDate ? proposal.eventEndDate.slice(0, 10) : ""),
 						venue: f.venue || proposal.venue || "",
@@ -352,6 +367,41 @@ export function DealFormModal({
 					}))
 				}
 			})
+		} else if (!isCampaignDeal && interestId) {
+			// Fallback: fetch thread by interestId if proposalId wasn't passed directly
+			getMySponsorshipChats()
+				.then(async (threads) => {
+					const thread = threads.find((t) => t.id === interestId)
+					if (!thread) return
+					const pName = thread.proposalName || ""
+					const pId = thread.proposalId || thread.sponsorshipProposalId
+					if (pName && !deal) {
+						setForm((f) => (f.projectName ? f : { ...f, projectName: pName }))
+					}
+					if (pId) {
+						const [proposal, community] = await Promise.all([
+							getSponsorshipProposalDetail(pId)
+								.catch(() => getPublishedSponsorshipDetail(pId))
+								.catch(() => null),
+							getHostCommunityProfile().catch(() => null),
+						])
+						if (proposal) {
+							let resolvedCategory = ""
+							if (community?.categories?.length) {
+								resolvedCategory = community.categories.map((c: any) => c.name).join(", ")
+							}
+							setForm((f) => ({
+								...f,
+								projectName: f.projectName || proposal.name || pName || proposalName || "",
+								startDate: f.startDate || (proposal.eventDate ? proposal.eventDate.slice(0, 10) : ""),
+								endDate: f.endDate || (proposal.eventEndDate ? proposal.eventEndDate.slice(0, 10) : ""),
+								venue: f.venue || proposal.venue || "",
+								sponsorshipCategory: f.sponsorshipCategory || resolvedCategory,
+							}))
+						}
+					}
+				})
+				.catch(() => {})
 		} else if (campaignId) {
 			Promise.all([
 				getCampaignDetail(campaignId)
@@ -382,7 +432,7 @@ export function DealFormModal({
 				}
 			})
 		}
-	}, [proposalId, campaignId])
+	}, [proposalId, campaignId, interestId, isCampaignDeal, deal, proposalName])
 
 	const isValid =
 		form.projectName.trim() &&
@@ -450,11 +500,12 @@ export function DealFormModal({
 					<Field label={isCampaignDeal ? "Campaign Name" : "Project Name"}>
 						<input
 							value={form.projectName}
-							disabled
-							readOnly
-							title="Autofilled from details"
-							className={`${inputClass} bg-neutral-100 text-black/60 cursor-not-allowed`}
-							placeholder={isCampaignDeal ? "Campaign Name" : "Summer Music Fest"}
+							disabled={isCampaignDeal}
+							readOnly={isCampaignDeal}
+							onChange={(e) => setForm((f) => ({ ...f, projectName: e.target.value }))}
+							title={isCampaignDeal ? "Autofilled from details" : "Project Name"}
+							className={`${inputClass} ${isCampaignDeal ? "bg-neutral-100 text-black/60 cursor-not-allowed" : ""}`}
+							placeholder={isCampaignDeal ? "Campaign Name" : "Project Name"}
 						/>
 					</Field>
 
