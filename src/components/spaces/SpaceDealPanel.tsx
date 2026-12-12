@@ -22,7 +22,16 @@ import {
 	getSpaceDealReport,
 	upsertSpaceDealReport,
 	getSpaceDealReportPdfUrl,
+	initiateSpaceDealPayment,
+	verifySpaceDealPayment,
+	getSpaceDealInvoiceUrl,
 } from "@/lib/api"
+import {
+	DealPaymentSection,
+	getDealPaymentDisplayStatus,
+	PAYMENT_STATUS_LABEL,
+	PAYMENT_STATUS_COLOR,
+} from "@/components/sponsorship/DealPanel"
 import { uploadSpaceDealReportImage } from "@/lib/uploadMedia"
 import { PdfViewerModal } from "@/components/ui/PdfViewerModal"
 import { ImageLightbox } from "@/components/ui/ImageLightbox"
@@ -129,6 +138,11 @@ export function SpaceDealBanner({
 }) {
 	const isSpace = role === "SPACE"
 	const isClosed = isSpaceReportApproved(report)
+	const isBrandDeal =
+		role === "BRAND" ||
+		Boolean(deal?.isBrandDeal) ||
+		Boolean(deal?.paymentExpiresAt) ||
+		deal?.paymentStatus === "PAID"
 
 	if (!deal) {
 		if (!isSpace) {
@@ -192,6 +206,16 @@ export function SpaceDealBanner({
 						STATUS_LABEL[deal.status]
 					)}
 				</span>
+				{deal.status === "APPROVED" && isBrandDeal && Number(deal.sponsorshipAmount) > 0 && (
+					<span
+						className={clsx(
+							"px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 border-2 border-black shadow-[1px_1px_0px_0px_rgba(0,0,0,1)]",
+							PAYMENT_STATUS_COLOR[getDealPaymentDisplayStatus(deal)]
+						)}
+					>
+						{PAYMENT_STATUS_LABEL[getDealPaymentDisplayStatus(deal)]}
+					</span>
+				)}
 				<p className="text-xs font-black text-black truncate min-w-0">
 					{deal.projectName} {categoryLabel ? `· ${categoryLabel}` : `· ${formatAmount(deal.sponsorshipAmount)}`}
 				</p>
@@ -850,6 +874,19 @@ export function SpaceDealDetailsModal({
 
 					<Row label="Deliverables" value={deal.deliverables} />
 					{deal.otherTerms && <Row label="Other Information / Remarks" value={deal.otherTerms} />}
+
+					{deal.status === "APPROVED" &&
+						Number(deal.sponsorshipAmount) > 0 &&
+						(role === "BRAND" || Boolean(deal.isBrandDeal) || Boolean(deal.paymentExpiresAt) || deal.paymentStatus === "PAID") && (
+							<DealPaymentSection
+								deal={deal}
+								canPay={role === "BRAND"}
+								onInitiate={() => initiateSpaceDealPayment(interestId, deal.id)}
+								onVerify={(payload) => verifySpaceDealPayment(interestId, payload, deal.id)}
+								onPaid={onUpdated}
+								onGetInvoiceUrl={() => getSpaceDealInvoiceUrl(interestId, deal.id)}
+							/>
+						)}
 
 					{/* Changes Request Input box */}
 					{requestingChanges && (

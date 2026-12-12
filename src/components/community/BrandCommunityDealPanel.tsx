@@ -14,7 +14,16 @@ import {
 	approveBrandCommunityDeal,
 	requestBrandCommunityDealChanges,
 	submitBrandCommunityDealReport,
+	initiateBrandCommunityDealPayment,
+	verifyBrandCommunityDealPayment,
+	getBrandCommunityDealInvoiceUrl,
 } from "@/lib/api"
+import {
+	DealPaymentSection,
+	getDealPaymentDisplayStatus,
+	PAYMENT_STATUS_LABEL,
+	PAYMENT_STATUS_COLOR,
+} from "@/components/sponsorship/DealPanel"
 import LockSvg from "@/icons/outlined/lock.svg"
 
 const STATUS_COLOR: Record<string, string> = {
@@ -122,6 +131,16 @@ export function BrandCommunityDealBanner({
 						STATUS_LABEL[deal.status] || deal.status
 					)}
 				</span>
+				{deal.status === "APPROVED" && Number(deal.sponsorshipAmount) > 0 && (
+					<span
+						className={clsx(
+							"px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 border-2 border-black shadow-[1px_1px_0px_0px_rgba(0,0,0,1)]",
+							PAYMENT_STATUS_COLOR[getDealPaymentDisplayStatus(deal)]
+						)}
+					>
+						{PAYMENT_STATUS_LABEL[getDealPaymentDisplayStatus(deal)]}
+					</span>
+				)}
 				<p className="text-xs font-black text-black truncate min-w-0">
 					{deal.projectName} · {deal.collaborationType}
 				</p>
@@ -795,6 +814,17 @@ export function BrandCommunityDealDetailsModal({
 							<p className="font-black text-[10px] uppercase">Requested Changes Note:</p>
 							<p className="font-bold mt-0.5">{deal.changeRequestNote}</p>
 						</div>
+					)}
+
+					{deal.status === "APPROVED" && Number(deal.sponsorshipAmount) > 0 && (
+						<DealPaymentSection
+							deal={deal}
+							canPay={role === "BRAND"}
+							onInitiate={() => initiateBrandCommunityDealPayment(interestId, deal.id)}
+							onVerify={(payload) => verifyBrandCommunityDealPayment(interestId, payload, deal.id)}
+							onPaid={onUpdated}
+							onGetInvoiceUrl={() => getBrandCommunityDealInvoiceUrl(interestId, role, deal.id)}
+						/>
 					)}
 
 					{canApproveOrRevise && requestingChanges && (

@@ -10,6 +10,7 @@ import {
 	type SponsorshipDeal,
 	type SponsorshipDealPayload,
 	type SponsorshipDealReport,
+	type SponsorshipDealPaymentOrder,
 	isReportApproved,
 	getSponsorshipDeal,
 	createSponsorshipDeal,
@@ -28,6 +29,7 @@ import {
 	sendSponsorshipChatMessage,
 	initiateSponsorshipDealPayment,
 	verifySponsorshipDealPayment,
+	getSponsorshipDealInvoiceUrl,
 	getSponsorshipDealReportPdfUrl,
 } from "@/lib/api"
 import { uploadSponsorshipDealReportImage } from "@/lib/uploadMedia"
@@ -46,18 +48,24 @@ function loadRazorpayScript(): Promise<boolean> {
 	})
 }
 
-// Shared checkout flow — used by both the chat's DealDetailsModal and the Billing page.
-export async function payForSponsorshipDeal(
-	interestId: string,
-	projectName: string,
-	onPaid: (deal: SponsorshipDeal) => void,
-): Promise<void> {
+// Generic Razorpay checkout flow — shared across Sponsorship, Campaign, Hub, and Community Collaboration deals.
+export async function payForDealWithRazorpay<T>({
+	projectName,
+	initiate,
+	verify,
+	onPaid,
+}: {
+	projectName: string
+	initiate: () => Promise<SponsorshipDealPaymentOrder>
+	verify: (payload: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }) => Promise<T>
+	onPaid: (deal: T) => void
+}): Promise<void> {
 	const loaded = await loadRazorpayScript()
 	if (!loaded) {
 		toast.error("Failed to load the payment gateway. Please try again.")
 		return
 	}
-	const order = await initiateSponsorshipDealPayment(interestId)
+	const order = await initiate()
 	const rzp = new window.Razorpay({
 		key: order.keyId,
 		amount: order.amount,
@@ -67,7 +75,7 @@ export async function payForSponsorshipDeal(
 		description: `Sponsorship payment · ${projectName}`,
 		handler: async (response) => {
 			try {
-				const updated = await verifySponsorshipDealPayment(interestId, {
+				const updated = await verify({
 					razorpayOrderId: response.razorpay_order_id,
 					razorpayPaymentId: response.razorpay_payment_id,
 					razorpaySignature: response.razorpay_signature,
@@ -82,6 +90,20 @@ export async function payForSponsorshipDeal(
 	})
 	rzp.on("payment.failed", () => toast.error("Payment failed. Please try again."))
 	rzp.open()
+}
+
+// Shared checkout flow — used by both the chat's DealDetailsModal and the Billing page.
+export async function payForSponsorshipDeal(
+	interestId: string,
+	projectName: string,
+	onPaid: (deal: SponsorshipDeal) => void,
+): Promise<void> {
+	return payForDealWithRazorpay({
+		projectName,
+		initiate: () => initiateSponsorshipDealPayment(interestId),
+		verify: (payload) => verifySponsorshipDealPayment(interestId, payload),
+		onPaid,
+	})
 }
 
 const STATUS_LABEL: Record<SponsorshipDeal["status"], string> = {
@@ -111,7 +133,7 @@ function getTodayDateString(): string {
 // Computed client-side from the raw paymentStatus + expiry so it's always fresh, no polling needed.
 export type DealPaymentDisplayStatus = "PENDING" | "PAID" | "EXPIRED"
 
-export function getDealPaymentDisplayStatus(deal: { paymentStatus: "UNPAID" | "PAID"; paymentExpiresAt: string | null }): DealPaymentDisplayStatus {
+export function getDealPaymentDisplayStatus(deal: { paymentStatus?: "UNPAID" | "PAID"; paymentExpiresAt?: string | null }): DealPaymentDisplayStatus {
 	if (deal.paymentStatus === "PAID") return "PAID"
 	if (deal.paymentExpiresAt && new Date(deal.paymentExpiresAt).getTime() < Date.now()) return "EXPIRED"
 	return "PENDING"
@@ -127,6 +149,136 @@ export const PAYMENT_STATUS_COLOR: Record<DealPaymentDisplayStatus, string> = {
 	PENDING: "bg-neutral-200 text-black/60",
 	PAID: "bg-green-600 text-white",
 	EXPIRED: "bg-[#EE2C2C] text-white",
+}
+
+export function DealPaymentSection({
+	deal,
+	canPay,
+	onInitiate,
+	onVerify,
+	onPaid,
+	onGetInvoiceUrl,
+}: {
+	deal: {
+		projectName: string
+		sponsorshipAmount: string | number
+		platformFeeAmount?: string | number | null
+		transactionFeeAmount?: string | number | null
+		taxAmount?: string | number | null
+		totalAmount?: string | number | null
+		paymentStatus?: "UNPAID" | "PAID"
+		paymentExpiresAt?: string | null
+		paidAt?: string | null
+	}
+	canPay: boolean
+	onInitiate: () => Promise<SponsorshipDealPaymentOrder>
+	onVerify: (payload: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }) => Promise<any>
+	onPaid: (updated: any) => void
+	onGetInvoiceUrl?: () => Promise<string>
+}) {
+	const [paying, setPaying] = useState(false)
+	const [downloadingInvoice, setDownloadingInvoice] = useState(false)
+	const [invoiceUrl, setInvoiceUrl] = useState<string | null>(null)
+	const displayStatus = getDealPaymentDisplayStatus(deal)
+
+	async function handlePayClick() {
+		setPaying(true)
+		try {
+			await payForDealWithRazorpay({
+				projectName: deal.projectName,
+				initiate: onInitiate,
+				verify: onVerify,
+				onPaid,
+			})
+		} catch {
+			toast.error("Failed to start payment.")
+		} finally {
+			setPaying(false)
+		}
+	}
+
+	async function handleInvoiceClick() {
+		if (!onGetInvoiceUrl) return
+		setDownloadingInvoice(true)
+		try {
+			const url = await onGetInvoiceUrl()
+			setInvoiceUrl(url)
+		} catch {
+			toast.error("Invoice not available yet.")
+		} finally {
+			setDownloadingInvoice(false)
+		}
+	}
+
+	return (
+		<>
+			<div
+				className={clsx(
+					"rounded-xl border-[3px] p-3 flex flex-col gap-2",
+					displayStatus === "PAID"
+						? "border-green-600 bg-green-50"
+						: displayStatus === "EXPIRED"
+							? "border-[#EE2C2C] bg-[#EE2C2C]/5"
+							: "border-black bg-neutral-50",
+				)}
+			>
+				<div className="flex items-center justify-between gap-3">
+					<div className="flex items-center gap-2">
+						<p className="text-[10px] font-black uppercase text-black/40">Payment</p>
+						<span className={clsx("px-2 py-0.5 rounded-full text-[9px] font-black uppercase", PAYMENT_STATUS_COLOR[displayStatus])}>
+							{PAYMENT_STATUS_LABEL[displayStatus]}
+						</span>
+					</div>
+					{canPay && displayStatus !== "PAID" && (
+						<button
+							type="button"
+							onClick={handlePayClick}
+							disabled={paying}
+							className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#EE2C2C] hover:bg-[#d42525] text-white font-black text-xs border-[2.5px] border-black shadow-[2.5px_2.5px_0px_0px_rgba(0,0,0,1)] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[1.5px] hover:translate-y-[1.5px] active:translate-x-[2.5px] active:translate-y-[2.5px] active:shadow-none transition-all cursor-pointer select-none disabled:opacity-50"
+						>
+							<svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+								<rect x="1" y="4" width="22" height="16" rx="2" ry="2" />
+								<line x1="1" y1="10" x2="23" y2="10" />
+							</svg>
+							<span>{paying ? "…" : `Pay ${formatAmount(deal.totalAmount ?? deal.sponsorshipAmount)}`}</span>
+						</button>
+					)}
+					{displayStatus === "PAID" && onGetInvoiceUrl && (
+						<button
+							type="button"
+							onClick={handleInvoiceClick}
+							disabled={downloadingInvoice}
+							className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-neutral-100 text-black font-black text-xs border-[2px] border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-none hover:translate-x-[1.5px] hover:translate-y-[1.5px] transition-all cursor-pointer select-none disabled:opacity-50"
+						>
+							<span>{downloadingInvoice ? "…" : "Invoice"}</span>
+						</button>
+					)}
+				</div>
+				<div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+					<Row label="Deal Amount" value={formatAmount(deal.sponsorshipAmount)} />
+					{deal.platformFeeAmount != null && <Row label="Platform Fee (5%)" value={formatAmount(deal.platformFeeAmount)} />}
+					{deal.transactionFeeAmount != null && <Row label="Transaction Fee (3%)" value={formatAmount(deal.transactionFeeAmount)} />}
+					{deal.taxAmount != null && <Row label="GST" value={formatAmount(deal.taxAmount)} />}
+					<Row label="Total Amount" value={formatAmount(deal.totalAmount ?? deal.sponsorshipAmount)} />
+				</div>
+				{displayStatus !== "PAID" && deal.transactionFeeAmount == null && (
+					<p className="text-[11px] font-semibold text-black/45">3% transaction fee + GST applies at checkout.</p>
+				)}
+				{displayStatus === "PAID" && deal.paidAt && (
+					<p className="text-[11px] font-semibold text-black/40">
+						Paid on {new Date(deal.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+					</p>
+				)}
+				{displayStatus !== "PAID" && deal.paymentExpiresAt && (
+					<p className="text-[11px] font-semibold text-black/40">
+						{displayStatus === "EXPIRED" ? "Was due by " : "Due by "}
+						{new Date(deal.paymentExpiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+					</p>
+				)}
+			</div>
+			{invoiceUrl && <PdfViewerModal url={invoiceUrl} title="Payment Receipt" onClose={() => setInvoiceUrl(null)} />}
+		</>
+	)
 }
 
 // Pinned banner shown above the chat input — always reflects the latest deal state so both
@@ -693,7 +845,6 @@ export function DealDetailsModal({
 	const [requestingChanges, setRequestingChanges] = useState(false)
 	const [note, setNote] = useState("")
 	const [busy, setBusy] = useState(false)
-	const [paying, setPaying] = useState(false)
 	const [campaignData, setCampaignData] = useState<{
 		goal?: string
 		locations?: string[]
@@ -723,17 +874,6 @@ export function DealDetailsModal({
 			}
 		}
 	}, [campaignId, isCampaign, deal])
-
-	async function handlePayNow() {
-		setPaying(true)
-		try {
-			await payForSponsorshipDeal(interestId, deal.projectName, onUpdated)
-		} catch {
-			toast.error("Failed to start payment.")
-		} finally {
-			setPaying(false)
-		}
-	}
 
 	async function handleApprove() {
 		setBusy(true)
@@ -834,54 +974,16 @@ export function DealDetailsModal({
 					)}
 					<p className="text-[11px] font-semibold text-black/30">Version {deal.version}</p>
 
-					{deal.status === "APPROVED" && Number(deal.sponsorshipAmount) > 0 && (() => {
-						const displayStatus = getDealPaymentDisplayStatus(deal)
-						return (
-							<div className={clsx(
-								"rounded-xl border-[3px] p-3 flex flex-col gap-2",
-								displayStatus === "PAID" ? "border-green-600 bg-green-50" : displayStatus === "EXPIRED" ? "border-[#EE2C2C] bg-[#EE2C2C]/5" : "border-black bg-neutral-50",
-							)}>
-								<div className="flex items-center justify-between gap-3">
-									<div className="flex items-center gap-2">
-										<p className="text-[10px] font-black uppercase text-black/40">Payment</p>
-										<span className={clsx("px-2 py-0.5 rounded-full text-[9px] font-black uppercase", PAYMENT_STATUS_COLOR[displayStatus])}>
-											{PAYMENT_STATUS_LABEL[displayStatus]}
-										</span>
-									</div>
-									{role === "BRAND" && displayStatus !== "PAID" && (
-										<button
-											type="button"
-											onClick={handlePayNow}
-											disabled={paying}
-											className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#EE2C2C] hover:bg-[#d42525] text-white font-black text-xs border-[2.5px] border-black shadow-[2.5px_2.5px_0px_0px_rgba(0,0,0,1)] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[1.5px] hover:translate-y-[1.5px] active:translate-x-[2.5px] active:translate-y-[2.5px] active:shadow-none transition-all cursor-pointer select-none disabled:opacity-50"
-										>
-											<svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-												<rect x="1" y="4" width="22" height="16" rx="2" ry="2" />
-												<line x1="1" y1="10" x2="23" y2="10" />
-											</svg>
-											<span>{paying ? "…" : `Pay ${formatAmount(deal.totalAmount ?? deal.sponsorshipAmount)}`}</span>
-										</button>
-									)}
-								</div>
-								<div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-									<Row label="Sponsorship Amount" value={formatAmount(deal.sponsorshipAmount)} />
-									{deal.platformFeeAmount != null && <Row label="Platform Fee (5%)" value={formatAmount(deal.platformFeeAmount)} />}
-									{deal.transactionFeeAmount != null && <Row label="Transaction Fee (3%)" value={formatAmount(deal.transactionFeeAmount)} />}
-									{deal.taxAmount != null && <Row label="GST" value={formatAmount(deal.taxAmount)} />}
-									<Row label="Total Amount" value={formatAmount(deal.totalAmount ?? deal.sponsorshipAmount)} />
-								</div>
-								{displayStatus === "PAID" && deal.paidAt && (
-									<p className="text-[11px] font-semibold text-black/40">Paid on {new Date(deal.paidAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</p>
-								)}
-								{displayStatus !== "PAID" && deal.paymentExpiresAt && (
-									<p className="text-[11px] font-semibold text-black/40">
-										{displayStatus === "EXPIRED" ? "Was due by " : "Due by "}
-										{new Date(deal.paymentExpiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
-									</p>
-								)}
-							</div>
-						)
-					})()}
+					{deal.status === "APPROVED" && Number(deal.sponsorshipAmount) > 0 && (
+						<DealPaymentSection
+							deal={deal}
+							canPay={role === "BRAND"}
+							onInitiate={() => initiateSponsorshipDealPayment(interestId)}
+							onVerify={(payload) => verifySponsorshipDealPayment(interestId, payload)}
+							onPaid={onUpdated}
+							onGetInvoiceUrl={() => getSponsorshipDealInvoiceUrl(interestId)}
+						/>
+					)}
 
 					{canApproveOrRequestChanges && deal.status !== "APPROVED" && requestingChanges && (
 						<div className="pt-2 border-t border-black/10">

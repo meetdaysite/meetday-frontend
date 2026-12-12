@@ -79,6 +79,7 @@ export default function SpaceLockedDealsPage() {
 
 	function renderDealCard(deal: LockedSpaceDealItem) {
 		const isBrand = deal.requesterType === "BRAND"
+		const isPaid = isBrand && deal.paymentStatus === "PAID"
 		return (
 			<div
 				key={deal.id}
@@ -115,6 +116,11 @@ export default function SpaceLockedDealsPage() {
 								</span>
 							</div>
 						</div>
+						{isPaid && (
+							<span className="px-2 py-0.5 border-2 border-black rounded-full text-[8px] font-black uppercase shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] bg-green-400 text-black">
+								PAID
+							</span>
+						)}
 					</div>
 					<p className="text-xs text-black/60 font-semibold truncate mt-2">
 						Project: <span className="text-black font-bold">{deal.projectName}</span>
@@ -128,7 +134,7 @@ export default function SpaceLockedDealsPage() {
 				<div className="mt-4 pt-3 border-t-2 border-black/5 flex flex-col gap-2">
 					<div className="flex justify-between items-center text-xs font-black text-black">
 						<span>Amount:</span>
-						<span>₹{Number(deal.sponsorshipAmount || 0).toLocaleString("en-IN")}</span>
+						<span>₹{Number(deal.totalAmount ?? deal.sponsorshipAmount ?? 0).toLocaleString("en-IN")}</span>
 					</div>
 					<div className={clsx("grid gap-2 mt-1", deal.hasReport ? "grid-cols-2" : "grid-cols-1")}>
 						<button

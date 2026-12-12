@@ -1238,9 +1238,13 @@ export async function verifySponsorshipDealPayment(
 // Row shape for the brand's "Billing" page — one per locked deal, across all chats.
 export type SponsorshipDealBillingRow = {
 	id: string
+	dealId?: string
+	dealType?: "SPONSORSHIP" | "CAMPAIGN" | "SPACE" | "BRAND_COMMUNITY"
+	interestId?: string
 	sponsorshipInterestId: string
 	proposalName: string
 	communityName: string
+	communityLogo?: string | null
 	projectName: string
 	sponsorshipAmount: string | number
 	platformFeeAmount: string | number | null
@@ -1248,6 +1252,7 @@ export type SponsorshipDealBillingRow = {
 	taxAmount: string | number | null
 	totalAmount: string | number | null
 	paymentStatus: "UNPAID" | "PAID"
+	paymentMode?: "ONLINE" | "OFFLINE" | null
 	paymentExpiresAt: string | null
 	paidAt: string | null
 	approvedAt: string | null
@@ -1749,6 +1754,18 @@ export type SpaceDeal = {
 	status: SpaceDealStatus
 	changeRequestNote?: string | null
 	approvedAt?: string | null
+	isBrandDeal?: boolean
+	paymentStatus?: "UNPAID" | "PAID"
+	paymentMode?: "ONLINE" | "OFFLINE" | null
+	platformFeeAmount?: number | string | null
+	transactionFeeAmount?: number | string | null
+	taxAmount?: number | string | null
+	totalAmount?: number | string | null
+	paymentExpiresAt?: string | null
+	razorpayOrderId?: string | null
+	razorpayPaymentId?: string | null
+	paidAt?: string | null
+	invoicePdfKey?: string | null
 	createdById?: string
 	report?: SpaceDealReport | null
 	createdAt: string
@@ -1781,6 +1798,36 @@ export async function requestSpaceDealChanges(interestId: string, payload: { not
 		...(role && { asRole: role }),
 	})
 	return data.data
+}
+
+export async function initiateSpaceDealPayment(interestId: string, dealId?: string): Promise<SponsorshipDealPaymentOrder> {
+	const { data } = await apiClient.post<{ success: boolean; data: SponsorshipDealPaymentOrder }>(
+		`/spaces/chats/${interestId}/deal/payment/initiate`,
+		{},
+		{ params: dealId ? { dealId } : undefined },
+	)
+	return data.data
+}
+
+export async function verifySpaceDealPayment(
+	interestId: string,
+	payload: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
+	dealId?: string,
+): Promise<SpaceDeal> {
+	const { data } = await apiClient.post<{ success: boolean; data: SpaceDeal }>(
+		`/spaces/chats/${interestId}/deal/payment/verify`,
+		payload,
+		{ params: dealId ? { dealId } : undefined },
+	)
+	return data.data
+}
+
+export async function getSpaceDealInvoiceUrl(interestId: string, dealId?: string): Promise<string> {
+	const { data } = await apiClient.get<{ success: boolean; data: { url: string } }>(
+		`/spaces/chats/${interestId}/deal/invoice`,
+		{ params: dealId ? { dealId } : undefined },
+	)
+	return data.data.url
 }
 
 export type SpaceDealReport = {
@@ -2381,6 +2428,17 @@ export type BrandCommunityCollaborationDeal = {
 	changeRequestNote?: string | null
 	createdById: string
 	approvedAt?: string | null
+	paymentStatus?: "UNPAID" | "PAID"
+	paymentMode?: "ONLINE" | "OFFLINE" | null
+	platformFeeAmount?: number | string | null
+	transactionFeeAmount?: number | string | null
+	taxAmount?: number | string | null
+	totalAmount?: number | string | null
+	paymentExpiresAt?: string | null
+	razorpayOrderId?: string | null
+	razorpayPaymentId?: string | null
+	paidAt?: string | null
+	invoicePdfKey?: string | null
 	createdAt: string
 	updatedAt: string
 	report?: BrandCommunityCollaborationDealReport | null
@@ -2479,6 +2537,43 @@ export async function getBrandCommunityPastDeals(
 		{ params: asRole ? { asRole } : undefined },
 	)
 	return data.data || []
+}
+
+export async function initiateBrandCommunityDealPayment(
+	interestId: string,
+	dealId?: string,
+): Promise<SponsorshipDealPaymentOrder> {
+	const { data } = await apiClient.post<{ success: boolean; data: SponsorshipDealPaymentOrder }>(
+		`/brand-community-collaboration/chats/${interestId}/deal/payment/initiate`,
+		{},
+		{ params: dealId ? { dealId } : undefined },
+	)
+	return data.data
+}
+
+export async function verifyBrandCommunityDealPayment(
+	interestId: string,
+	payload: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string },
+	dealId?: string,
+): Promise<BrandCommunityCollaborationDeal> {
+	const { data } = await apiClient.post<{ success: boolean; data: BrandCommunityCollaborationDeal }>(
+		`/brand-community-collaboration/chats/${interestId}/deal/payment/verify`,
+		payload,
+		{ params: dealId ? { dealId } : undefined },
+	)
+	return data.data
+}
+
+export async function getBrandCommunityDealInvoiceUrl(
+	interestId: string,
+	asRole?: "BRAND" | "COMMUNITY",
+	dealId?: string,
+): Promise<string> {
+	const { data } = await apiClient.get<{ success: boolean; data: { url: string } }>(
+		`/brand-community-collaboration/chats/${interestId}/deal/invoice`,
+		{ params: { ...(asRole ? { asRole } : {}), ...(dealId ? { dealId } : {}) } },
+	)
+	return data.data.url
 }
 
 

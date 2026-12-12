@@ -234,6 +234,7 @@ export default function CommunityLockedDealsPage() {
 	}
 
 	function renderSpaceDealCard(deal: LockedSpaceDealItem) {
+		const isPaid = deal.paymentStatus === "PAID"
 		return (
 			<div
 				key={deal.id}
@@ -270,6 +271,11 @@ export default function CommunityLockedDealsPage() {
 								</span>
 							</div>
 						</div>
+						{isPaid && (
+							<span className="px-2 py-0.5 border-2 border-black rounded-full text-[8px] font-black uppercase shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] bg-green-400 text-black">
+								PAID
+							</span>
+						)}
 					</div>
 					<p className="text-xs text-black/60 font-semibold truncate mt-2">
 						Project: <span className="text-black font-bold">{deal.projectName}</span>

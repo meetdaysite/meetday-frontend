@@ -17,6 +17,9 @@ import {
 	getMySponsorshipChats,
 	getSponsorshipDeal,
 	getSponsorshipDealReport,
+	getSpaceDeal,
+	getSpaceDealReport,
+	getBrandCommunityDeal,
 	getMyCampaigns,
 	type PublishedSponsorshipProposal,
 	type SponsorshipProposal,
@@ -24,6 +27,8 @@ import {
 	type BrowseSpaceCommunity,
 	type SponsorshipDealBillingRow,
 	type SponsorshipDeal,
+	type SpaceDeal,
+	type BrandCommunityCollaborationDeal,
 	type Campaign,
 } from "@/lib/api"
 import clsx from "clsx"
@@ -35,8 +40,30 @@ import UsersGroupSvg from "@/icons/outlined/users-group-2.svg"
 import { CommunityCard } from "./communities/page"
 import { SpaceCard } from "@/components/spaces/CommunitySpacesBrowse"
 import { DealDetailsModal, DealReportModal } from "@/components/sponsorship/DealPanel"
+import { SpaceDealDetailsModal, SpaceDealReportModal } from "@/components/spaces/SpaceDealPanel"
+import { BrandCommunityDealDetailsModal, BrandCommunityDealReportModal } from "@/components/community/BrandCommunityDealPanel"
 import { DashboardCampaignCard } from "@/components/campaigns/DashboardCampaignCard"
 
+
+function parseCommunityAudience(size?: string | null): number {
+	if (!size) return 0
+	const cleaned = size.trim().toUpperCase().replace(/,/g, "")
+	const match = cleaned.match(/^(\d+(?:\.\d+)?)\s*([KM])?/)
+	if (!match) return 0
+	const num = parseFloat(match[1])
+	if (!Number.isFinite(num)) return 0
+	if (match[2] === "M") return Math.round(num * 1_000_000)
+	if (match[2] === "K") return Math.round(num * 1_000)
+	return Math.round(num)
+}
+
+function formatCompactReach(value: number): string {
+	const formatUpToTwoDecimals = (n: number) => Number(n.toFixed(2)).toString()
+	if (value >= 1_000_000_000) return `${formatUpToTwoDecimals(value / 1_000_000_000)}B`
+	if (value >= 1_000_000) return `${formatUpToTwoDecimals(value / 1_000_000)}M`
+	if (value >= 1_000) return `${formatUpToTwoDecimals(value / 1_000)}K`
+	return value.toLocaleString("en-US")
+}
 
 export default function BrandDashboardWelcomePage() {
 	const router = useRouter()
@@ -50,7 +77,11 @@ export default function BrandDashboardWelcomePage() {
 
 	// Modal states for Lock Deal and Report forms
 	const [selectedDeal, setSelectedDeal] = useState<{ deal: SponsorshipDeal; interestId: string } | null>(null)
+	const [selectedSpaceDeal, setSelectedSpaceDeal] = useState<{ deal: SpaceDeal; interestId: string } | null>(null)
+	const [selectedBrandCommunityDeal, setSelectedBrandCommunityDeal] = useState<{ deal: BrandCommunityCollaborationDeal; interestId: string } | null>(null)
 	const [selectedInterestIdForReport, setSelectedInterestIdForReport] = useState<string | null>(null)
+	const [selectedSpaceReportInterestId, setSelectedSpaceReportInterestId] = useState<string | null>(null)
+	const [selectedBrandCommunityReport, setSelectedBrandCommunityReport] = useState<{ deal: BrandCommunityCollaborationDeal; interestId: string } | null>(null)
 	const [loadingDealDetailId, setLoadingDealDetailId] = useState<string | null>(null)
 	const [loadingProposals, setLoadingProposals] = useState(true)
 	const [loadingCommunities, setLoadingCommunities] = useState(true)
@@ -118,17 +149,24 @@ export default function BrandDashboardWelcomePage() {
 		])
 			.then(async ([billing, chats]) => {
 				const mappedPromises = billing.map(async (b) => {
-					const chat = chats.find((c) => c.id === b.sponsorshipInterestId)
+					const interestId = b.interestId || b.sponsorshipInterestId
+					const chat = chats.find((c) => c.id === interestId)
 					let hasReport = false
 					try {
-						const rep = await getSponsorshipDealReport(b.sponsorshipInterestId)
-						if (rep) {
-							hasReport = true
+						if (b.dealType === "SPACE") {
+							const rep = await getSpaceDealReport(interestId, "BRAND", b.dealId || b.id)
+							if (rep) hasReport = true
+						} else if (b.dealType === "BRAND_COMMUNITY") {
+							const dealObj = await getBrandCommunityDeal(interestId, "BRAND")
+							if (dealObj?.report) hasReport = true
+						} else {
+							const rep = await getSponsorshipDealReport(interestId)
+							if (rep) hasReport = true
 						}
 					} catch {}
 					return {
 						...b,
-						communityLogo: chat ? chat.counterpartAvatarUrl : null,
+						communityLogo: b.communityLogo ?? (chat ? chat.counterpartAvatarUrl : null),
 						hasReport,
 					}
 				})
@@ -156,13 +194,33 @@ export default function BrandDashboardWelcomePage() {
 			})
 	}, [])
 
+	const totalCommunities = communities.length
+	const totalAudience = communities.reduce((sum, c) => sum + parseCommunityAudience(c.size), 0)
+
 	return (
 		<div className="flex flex-col min-h-full bg-white">
 			{/* Top Nav / Subheader */}
-			<div className="hidden sm:flex justify-between items-center px-8 py-4 border-b border-black/10 shrink-0">
-				<p className="text-sm font-semibold text-black/50 mx-auto">
-					Welcome to <span className="text-[#EE2C2C] font-bold">Meetday</span>
-				</p>
+			<div className="hidden sm:block border-b border-black/10 shrink-0">
+				<div className="max-w-6xl mx-auto w-full px-4 lg:px-6 py-3.5 flex justify-between items-baseline gap-4">
+					<p className="text-sm font-semibold text-black/50">
+						Welcome to <span className="text-[#EE2C2C] font-bold">Meetday</span>
+					</p>
+					<p className="text-sm sm:text-base font-semibold text-black/60 text-right">
+						<span className="text-xl sm:text-2xl font-heading font-black text-[#EE2C2C] tabular-nums">
+							{loadingCommunities ? "…" : formatCompactReach(totalAudience)}
+						</span>{" "}
+						<span className="font-bold text-black bg-[#FCD116]/60 px-1.5 py-0.5 rounded-md">
+							audience
+						</span>{" "}
+						across{" "}
+						<span className="text-xl sm:text-2xl font-heading font-black text-[#EE2C2C] tabular-nums">
+							{loadingCommunities ? "…" : totalCommunities.toLocaleString("en-US")}
+						</span>{" "}
+						<span className="font-bold text-black bg-[#FCD116]/60 px-1.5 py-0.5 rounded-md">
+							communities
+						</span>
+					</p>
+				</div>
 			</div>
 
 			<div className="px-4 lg:px-6 py-4 max-w-6xl mx-auto w-full flex-1 flex flex-col gap-6">
@@ -815,13 +873,20 @@ export default function BrandDashboardWelcomePage() {
 							<div className="flex flex-row overflow-x-auto gap-4 pb-4 w-full">
 								{lockedDeals.map((deal) => {
 									const isPaid = deal.paymentStatus === "PAID"
+									const interestId = deal.interestId || deal.sponsorshipInterestId
+									const chatUrl =
+										deal.dealType === "SPACE"
+											? `/brand/dashboard/chats?category=spaces&interestId=${interestId}`
+											: deal.dealType === "BRAND_COMMUNITY"
+												? `/brand/dashboard/chats?category=communities&interestId=${interestId}`
+												: `/brand/dashboard/chats?interestId=${interestId}`
 									return (
 										<div
 											key={deal.id}
 											onClick={(e) => {
 												const target = e.target as HTMLElement
 												if (target.closest("button") || target.closest("a")) return
-												router.push(`/brand/dashboard/chats?interestId=${deal.sponsorshipInterestId}`)
+												router.push(chatUrl)
 											}}
 											className="group relative cursor-pointer bg-white border-[3px] border-black rounded-[20px] shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-none hover:translate-x-[2px] hover:translate-y-[2px] transition-all p-4 w-[300px] shrink-0 flex flex-col justify-between"
 										>
@@ -868,11 +933,18 @@ export default function BrandDashboardWelcomePage() {
 														onClick={async () => {
 															setLoadingDealDetailId(deal.id)
 															try {
-																const dealObj = await getSponsorshipDeal(deal.sponsorshipInterestId)
-																if (dealObj) {
-																	setSelectedDeal({ deal: dealObj, interestId: deal.sponsorshipInterestId })
+																if (deal.dealType === "SPACE") {
+																	const dealObj = await getSpaceDeal(interestId)
+																	if (dealObj) setSelectedSpaceDeal({ deal: dealObj, interestId })
+																	else toast.error("Deal terms are not active yet.")
+																} else if (deal.dealType === "BRAND_COMMUNITY") {
+																	const dealObj = await getBrandCommunityDeal(interestId, "BRAND")
+																	if (dealObj) setSelectedBrandCommunityDeal({ deal: dealObj, interestId })
+																	else toast.error("Deal terms are not active yet.")
 																} else {
-																	toast.error("Deal terms are not active yet.")
+																	const dealObj = await getSponsorshipDeal(interestId)
+																	if (dealObj) setSelectedDeal({ deal: dealObj, interestId })
+																	else toast.error("Deal terms are not active yet.")
 																}
 															} catch {
 																toast.error("Failed to load deal terms.")
@@ -887,8 +959,15 @@ export default function BrandDashboardWelcomePage() {
 													{deal.hasReport && (
 														<button
 															type="button"
-															onClick={() => {
-																setSelectedInterestIdForReport(deal.sponsorshipInterestId)
+															onClick={async () => {
+																if (deal.dealType === "SPACE") {
+																	setSelectedSpaceReportInterestId(interestId)
+																} else if (deal.dealType === "BRAND_COMMUNITY") {
+																	const dealObj = await getBrandCommunityDeal(interestId, "BRAND").catch(() => null)
+																	if (dealObj) setSelectedBrandCommunityReport({ deal: dealObj, interestId })
+																} else {
+																	setSelectedInterestIdForReport(interestId)
+																}
 															}}
 															className="py-1.5 px-2 bg-white text-black border-2 border-black rounded-xl text-[10px] font-black tracking-wider shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:shadow-none hover:translate-x-[2px] hover:translate-y-[2px] transition-all select-none text-center"
 														>
@@ -914,6 +993,47 @@ export default function BrandDashboardWelcomePage() {
 					onClose={() => setSelectedDeal(null)}
 					onUpdated={(updatedDeal) => {
 						setSelectedDeal({ deal: updatedDeal, interestId: selectedDeal.interestId })
+						setLockedDeals((prev) =>
+							prev.map((d) => (d.id === updatedDeal.id ? { ...d, paymentStatus: updatedDeal.paymentStatus, totalAmount: updatedDeal.totalAmount ?? d.totalAmount } : d))
+						)
+					}}
+				/>
+			)}
+
+			{selectedSpaceDeal && (
+				<SpaceDealDetailsModal
+					interestId={selectedSpaceDeal.interestId}
+					deal={selectedSpaceDeal.deal}
+					role="BRAND"
+					onClose={() => setSelectedSpaceDeal(null)}
+					onUpdated={(updatedDeal) => {
+						setSelectedSpaceDeal({ deal: updatedDeal, interestId: selectedSpaceDeal.interestId })
+						setLockedDeals((prev) =>
+							prev.map((d) =>
+								d.id === updatedDeal.id
+									? { ...d, paymentStatus: updatedDeal.paymentStatus ?? d.paymentStatus, totalAmount: updatedDeal.totalAmount ?? d.totalAmount }
+									: d
+							)
+						)
+					}}
+				/>
+			)}
+
+			{selectedBrandCommunityDeal && (
+				<BrandCommunityDealDetailsModal
+					interestId={selectedBrandCommunityDeal.interestId}
+					deal={selectedBrandCommunityDeal.deal}
+					role="BRAND"
+					onClose={() => setSelectedBrandCommunityDeal(null)}
+					onUpdated={(updatedDeal) => {
+						setSelectedBrandCommunityDeal({ deal: updatedDeal, interestId: selectedBrandCommunityDeal.interestId })
+						setLockedDeals((prev) =>
+							prev.map((d) =>
+								d.id === updatedDeal.id
+									? { ...d, paymentStatus: updatedDeal.paymentStatus ?? d.paymentStatus, totalAmount: updatedDeal.totalAmount ?? d.totalAmount }
+									: d
+							)
+						)
 					}}
 				/>
 			)}
@@ -923,6 +1043,25 @@ export default function BrandDashboardWelcomePage() {
 					interestId={selectedInterestIdForReport}
 					role="BRAND"
 					onClose={() => setSelectedInterestIdForReport(null)}
+				/>
+			)}
+
+			{selectedSpaceReportInterestId && (
+				<SpaceDealReportModal
+					interestId={selectedSpaceReportInterestId}
+					role="BRAND"
+					onClose={() => setSelectedSpaceReportInterestId(null)}
+				/>
+			)}
+
+			{selectedBrandCommunityReport && (
+				<BrandCommunityDealReportModal
+					interestId={selectedBrandCommunityReport.interestId}
+					deal={selectedBrandCommunityReport.deal}
+					report={selectedBrandCommunityReport.deal.report ?? null}
+					role="BRAND"
+					onClose={() => setSelectedBrandCommunityReport(null)}
+					onSaved={() => {}}
 				/>
 			)}
 		</div>
