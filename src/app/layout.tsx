@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic"
 
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import { Poppins, Bricolage_Grotesque } from "next/font/google"
 import { Toaster } from "sonner"
 import { MobileTopToasts } from "@/components/ui/MobileTopToasts"
@@ -18,6 +18,13 @@ const bricolage = Bricolage_Grotesque({
 	subsets: ["latin"],
 	display: "swap",
 })
+
+export const viewport: Viewport = {
+	width: "device-width",
+	initialScale: 1,
+	viewportFit: "cover",
+	interactiveWidget: "resizes-content",
+}
 
 export const metadata: Metadata = {
 	title: "Meetday",

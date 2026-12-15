@@ -21,7 +21,8 @@ function lookupErrorMessage(status: number | undefined): string {
 	return "Connection problem — check your signal and try again."
 }
 
-function checkInErrorMessage(status: number | undefined): string {
+function checkInErrorMessage(status: number | undefined, serverMessage?: string): string {
+	if (serverMessage && (status === 400 || status === 404)) return serverMessage
 	if (status === 404) return "Ticket not found."
 	if (status === 400) return "This ticket isn't valid for this event."
 	return "Check-in failed — check your connection and try again."
@@ -69,10 +70,11 @@ export function ScanManual({ sessionData, token, onResult, onBack }: Props) {
 		try {
 			const ticketCode = query.trim()
 			const data = await scanTicket(ticketCode, token)
-			onResult(toScanResult(ticketCode, data))
+			onResult(toScanResult(ticketCode, data, event.kind))
 		} catch (err) {
 			const status = (err as { status?: number }).status
-			setApproveError(checkInErrorMessage(status))
+			const serverMsg = err instanceof Error ? err.message : undefined
+			setApproveError(checkInErrorMessage(status, serverMsg))
 			setCheckingIn(false)
 		}
 	}
@@ -155,11 +157,23 @@ export function ScanManual({ sessionData, token, onResult, onBack }: Props) {
 						<p className="text-label-md text-text-primary font-semibold">Booking status</p>
 						<div className="border border-border-default rounded-action shadow-card overflow-hidden">
 							<div className="flex items-center justify-between px-4 py-3 bg-surface-card-muted">
-								<span className="text-label-sm text-text-secondary font-mono font-semibold">{result.bookingCode}</span>
+								<span className="text-label-md text-text-primary font-mono font-bold">{result.bookingCode}</span>
 								<Badge variant={result.orderStatus === "CONFIRMED" ? "success" : "default"}>
 									{result.orderStatus}
 								</Badge>
 							</div>
+							{(result.attendeeName || result.communityName) && (
+								<div className="px-4 py-3 border-t border-border-subtle bg-surface-card space-y-1">
+									{result.attendeeName && (
+										<p className="text-base font-bold text-text-primary">{result.attendeeName}</p>
+									)}
+									{result.communityName && (
+										<p className="text-sm font-semibold text-text-secondary">
+											Community: {result.communityName}
+										</p>
+									)}
+								</div>
+							)}
 							<div className="flex flex-col divide-y divide-border-subtle">
 								{result.items.map((item) => {
 									const remaining = item.totalEntries - item.checkedInCount

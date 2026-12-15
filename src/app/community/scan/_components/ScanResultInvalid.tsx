@@ -8,6 +8,8 @@ type Props = {
 }
 
 export function ScanResultInvalid({ message, onScanNext }: Props) {
+	const isCancelled = Boolean(message && message.toLowerCase().includes("cancel"))
+
 	return (
 		<div className="flex flex-col min-h-screen bg-surface-canvas">
 			{/* Status strip */}
@@ -23,19 +25,21 @@ export function ScanResultInvalid({ message, onScanNext }: Props) {
 			</div>
 
 			<div className="flex-1 flex flex-col items-center justify-center gap-6 px-6 py-10">
-				<div className="size-20 rounded-avatar bg-surface-brand-soft flex items-center justify-center">
+				<div className="size-24 rounded-avatar bg-surface-brand-soft flex items-center justify-center">
 					<XIcon />
 				</div>
 
-				<div className="text-center">
-					<p className="text-heading-sm text-text-primary mb-2">Invalid ticket</p>
-					<p className="text-label-md text-text-secondary leading-snug">
+				<div className="text-center max-w-sm">
+					<p className="text-heading-md font-extrabold text-text-danger mb-2">
+						{isCancelled ? "Ticket cancelled" : "Invalid ticket"}
+					</p>
+					<p className="text-base font-medium text-text-primary leading-snug">
 						{message ??
 							"This QR code could not be verified. Ask the attendee to show their original confirmation email."}
 					</p>
 				</div>
 
-				<Button onClick={onScanNext} size="lg" radius="lg" className="w-full" leftIcon={<ScanIcon />}>
+				<Button onClick={onScanNext} size="lg" radius="lg" className="w-full h-14 text-base font-bold" leftIcon={<ScanIcon />}>
 					Scan next
 				</Button>
 			</div>

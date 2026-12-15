@@ -37,6 +37,7 @@ export type ScannerSession = {
 
 export type ScannerEvent = {
 	id: string
+	kind?: string
 	title: string
 	eventDate: string
 	startTime: string
@@ -66,6 +67,8 @@ export type CheckInLookupItem = {
 export type LookupResult = {
 	bookingCode: string
 	orderStatus: string
+	attendeeName?: string | null
+	communityName?: string | null
 	items: CheckInLookupItem[]
 }
 
@@ -87,13 +90,24 @@ export type CheckInOrderView = {
 export type CheckInActionResult = {
 	alreadyCheckedIn: boolean
 	checkedInAt: string | null
+	gateName?: string | null
+	attendeeName?: string | null
+	communityName?: string | null
 	order: CheckInOrderView | null
 }
 
 // `ticketCode` on each variant echoes the code the client sent for the scan —
 // it's not server data, just a reminder of what was scanned/entered.
 export type ScanResult =
-	| { status: "DUPLICATE"; ticketCode: string; checkedInAt: string | null }
+	| {
+			status: "DUPLICATE"
+			ticketCode: string
+			checkedInAt: string | null
+			attendeeName?: string | null
+			ticketType?: string | null
+			communityName?: string | null
+			gateName?: string | null
+	  }
 	| {
 			status: "GROUP_PARTIAL"
 			ticketCode: string
@@ -103,15 +117,34 @@ export type ScanResult =
 			checkedInCount: number
 			entries: CheckInEntry[]
 	  }
-	| { status: "APPROVED"; ticketCode: string; ticketType: string | null; bookingCode: string | null }
+	| {
+			status: "APPROVED"
+			ticketCode: string
+			ticketType: string | null
+			bookingCode: string | null
+			attendeeName?: string | null
+			communityName?: string | null
+	  }
 	| { status: "INVALID"; message?: string }
 
-export function toScanResult(ticketCode: string, data: CheckInActionResult): ScanResult {
+export function toScanResult(
+	ticketCode: string,
+	data: CheckInActionResult,
+	eventKind?: string,
+): ScanResult {
 	if (data.alreadyCheckedIn) {
-		return { status: "DUPLICATE", ticketCode, checkedInAt: data.checkedInAt }
+		return {
+			status: "DUPLICATE",
+			ticketCode,
+			checkedInAt: data.checkedInAt,
+			attendeeName: data.attendeeName ?? null,
+			ticketType: data.order?.ticketType ?? null,
+			communityName: data.communityName ?? null,
+			gateName: data.gateName ?? null,
+		}
 	}
 	const order = data.order
-	if (order && order.totalEntries > 1) {
+	if (eventKind !== "TICKETED_ONLY" && order && order.totalEntries > 1) {
 		return {
 			status: "GROUP_PARTIAL",
 			ticketCode,
@@ -122,7 +155,14 @@ export function toScanResult(ticketCode: string, data: CheckInActionResult): Sca
 			entries: order.entries,
 		}
 	}
-	return { status: "APPROVED", ticketCode, ticketType: order?.ticketType ?? null, bookingCode: order?.bookingCode ?? null }
+	return {
+		status: "APPROVED",
+		ticketCode,
+		ticketType: order?.ticketType ?? null,
+		bookingCode: order?.bookingCode ?? null,
+		attendeeName: data.attendeeName ?? null,
+		communityName: data.communityName ?? null,
+	}
 }
 
 // ─── API functions ────────────────────────────────────────────────────────────

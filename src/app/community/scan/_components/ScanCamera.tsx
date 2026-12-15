@@ -14,7 +14,8 @@ type Props = {
 	onSessionExpired: () => void
 }
 
-function scanErrorMessage(status: number | undefined): string {
+function scanErrorMessage(status: number | undefined, serverMessage?: string): string {
+	if (serverMessage && (status === 400 || status === 404)) return serverMessage
 	if (status === 404) return "Ticket not found"
 	if (status === 400) return "This ticket isn't valid for this event"
 	return "Scan failed — try again"
@@ -66,11 +67,12 @@ export function ScanCamera({ sessionData, token, onResult, onPause, onManualChec
 			const ticketCode = parseQrContent(result.data)
 			try {
 				const data = await scanTicket(ticketCode, token)
-				onResult(toScanResult(ticketCode, data))
+				onResult(toScanResult(ticketCode, data, event.kind))
 			} catch (err) {
 				const status = (err as { status?: number }).status
+				const message = err instanceof Error ? err.message : undefined
 				if (status === 401 || status === 403 || status === 410) { onSessionExpired(); return }
-				onResult({ status: "INVALID", message: scanErrorMessage(status) })
+				onResult({ status: "INVALID", message: scanErrorMessage(status, message) })
 				processingRef.current = false
 			}
 		},

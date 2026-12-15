@@ -55,6 +55,11 @@ export interface InitiatePaymentResponse {
 	amount: number
 	currency: string
 	keyId: string
+	prefill?: {
+		name?: string
+		email?: string
+		contact?: string
+	}
 }
 
 export async function initiatePayment(orderId: string): Promise<InitiatePaymentResponse> {
@@ -107,8 +112,10 @@ export async function getFullOrderDetail(orderId: string): Promise<FullOrderDeta
 	return data.data
 }
 
-export async function getMyOrders(): Promise<MyOrderListItem[]> {
-	const { data } = await apiClient.get<{ success: boolean; data: MyOrdersResponse }>("/orders/me")
+export async function getMyOrders(params?: { page?: number; limit?: number }): Promise<MyOrderListItem[]> {
+	const { data } = await apiClient.get<{ success: boolean; data: MyOrdersResponse }>("/orders/me", {
+		params,
+	})
 	return data.data.orders ?? []
 }
 

@@ -11,8 +11,20 @@ type Props = {
 	onScanNext: () => void
 }
 
+function formatCheckedInAt(raw: string): string {
+	const d = new Date(raw)
+	if (Number.isNaN(d.getTime())) return raw
+	return d.toLocaleString("en-IN", {
+		day: "numeric",
+		month: "short",
+		hour: "numeric",
+		minute: "2-digit",
+	})
+}
+
 export function ScanResultDuplicate({ result, sessionData, onScanNext }: Props) {
 	const codeSuffix = result.ticketCode.slice(-8).toUpperCase()
+	const hasTicketedDetails = Boolean(result.attendeeName || result.communityName)
 
 	return (
 		<div className="flex flex-col min-h-screen bg-surface-canvas">
@@ -28,35 +40,56 @@ export function ScanResultDuplicate({ result, sessionData, onScanNext }: Props) 
 				</div>
 			</div>
 
-			<div className="flex-1 flex flex-col gap-5 px-4 py-5 overflow-y-auto">
+			<div className="flex-1 flex flex-col gap-4 px-4 py-5 overflow-y-auto">
 				{/* Warning banner */}
-				<div className="flex items-start gap-3 p-4 bg-surface-warning-soft border border-border-warning rounded-action shadow-card">
-					<div className="size-10 rounded-action bg-surface-card flex items-center justify-center shrink-0">
+				<div className="flex items-start gap-3 p-4 bg-surface-warning-soft border-2 border-border-warning rounded-action shadow-card">
+					<div className="size-11 rounded-action bg-surface-card flex items-center justify-center shrink-0">
 						<WarningIcon />
 					</div>
 					<div>
-						<p className="text-label-md text-text-warning font-bold">Already checked in</p>
-						<p className="text-caption text-text-warning mt-0.5 leading-snug">
-							This QR has already been used. Ask the attendee to contact the host desk if
-							needed.
+						<p className="text-lg text-text-warning font-extrabold leading-tight">Already checked in</p>
+						<p className="text-sm text-text-warning mt-1 leading-snug font-medium">
+							{result.checkedInAt
+								? `First checked in ${formatCheckedInAt(result.checkedInAt)}.`
+								: "This QR has already been used."}{" "}
+							Ask the attendee to contact the gate desk if needed.
 						</p>
 					</div>
 				</div>
 
 				{/* Detail rows */}
-				<div className="bg-surface-card-muted rounded-action border border-border-default shadow-card overflow-hidden">
-					<DetailRow icon={<QrIcon />} label="Ticket code" value={`ending ${codeSuffix}`} />
-					<Divider />
+				<div className="bg-surface-card rounded-action border border-border-default shadow-card overflow-hidden">
+					{hasTicketedDetails && result.attendeeName && (
+						<>
+							<DetailRow icon={<QrIcon />} label="Attendee" value={result.attendeeName} large />
+							<Divider />
+						</>
+					)}
+					{hasTicketedDetails && result.ticketType && (
+						<>
+							<DetailRow icon={<QrIcon />} label="Ticket tier" value={result.ticketType} large />
+							<Divider />
+						</>
+					)}
+					{hasTicketedDetails && result.communityName && (
+						<>
+							<DetailRow icon={<QrIcon />} label="Community" value={result.communityName} large />
+							<Divider />
+						</>
+					)}
 					{result.checkedInAt && (
 						<>
 							<DetailRow
 								icon={<ClockIcon />}
-								label="First scanned at"
-								value={result.checkedInAt}
+								label="First checked in"
+								value={formatCheckedInAt(result.checkedInAt)}
+								large={hasTicketedDetails}
 							/>
 							<Divider />
 						</>
 					)}
+					<DetailRow icon={<QrIcon />} label="Ticket code" value={`ending ${codeSuffix}`} />
+					<Divider />
 					<DetailRow icon={<CalendarIcon />} label="Event" value={sessionData.event.title} />
 				</div>
 
@@ -66,7 +99,7 @@ export function ScanResultDuplicate({ result, sessionData, onScanNext }: Props) 
 						onClick={onScanNext}
 						size="lg"
 						radius="lg"
-						className="w-full"
+						className="w-full h-14 text-base font-bold"
 						leftIcon={<ScanIcon />}
 					>
 						Scan next
@@ -85,15 +118,17 @@ export function ScanResultDuplicate({ result, sessionData, onScanNext }: Props) 
 	)
 }
 
-function DetailRow({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function DetailRow({ icon, label, value, large = false }: { icon: React.ReactNode; label: string; value: string; large?: boolean }) {
 	return (
 		<div className="flex items-center gap-3 px-4 py-3.5">
-			<div className="size-9 rounded-action bg-surface-card border border-border-default flex items-center justify-center shrink-0">
+			<div className="size-9 rounded-action bg-surface-card-muted border border-border-default flex items-center justify-center shrink-0">
 				{icon}
 			</div>
-			<div>
-				<p className="text-caption text-text-muted font-medium">{label}</p>
-				<p className="text-label-md text-text-primary font-semibold">{value}</p>
+			<div className="min-w-0 flex-1">
+				<p className="text-caption text-text-muted font-semibold uppercase tracking-wide">{label}</p>
+				<p className={`${large ? "text-base sm:text-lg" : "text-label-md"} text-text-primary font-bold truncate`}>
+					{value}
+				</p>
 			</div>
 		</div>
 	)

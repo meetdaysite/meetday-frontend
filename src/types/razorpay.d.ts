@@ -5,10 +5,26 @@ interface RazorpayOptions {
 	order_id: string
 	name: string
 	description: string
+	prefill?: {
+		name?: string
+		email?: string
+		contact?: string
+	}
+	readonly?: {
+		email?: boolean
+		contact?: boolean
+		name?: boolean
+	}
+	retry?: {
+		enabled: boolean
+		max_count?: number
+	}
+	notes?: Record<string, string>
 	handler: (response: RazorpayPaymentResponse) => void
 	theme?: { color: string }
 	modal?: {
 		ondismiss?: () => void
+		backdropclose?: boolean
 	}
 }
 

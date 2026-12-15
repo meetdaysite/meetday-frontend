@@ -260,3 +260,78 @@ body {
 	animation: zoomInOut 1.8s ease-in-out infinite;
 	will-change: transform;
 }
+
+/* Subtle entrance & feedback transitions for public ticketing flows */
+@keyframes fadeSlideUp {
+	from {
+		opacity: 0;
+		transform: translateY(10px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@keyframes gentlePop {
+	from {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+.animate-enter-up {
+	animation: fadeSlideUp 280ms var(--ease-spring-soft) both;
+}
+
+.animate-pop-in {
+	animation: gentlePop 220ms var(--ease-spring-soft) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.animate-enter-up,
+	.animate-pop-in {
+		animation: none !important;
+	}
+}
+
+/* Ensure Razorpay checkout overlay fills mobile viewports cleanly without clipping or flex shrinking */
+.razorpay-container {
+	z-index: 2147483647 !important;
+}
+
+@media (max-width: 1023px) {
+	body .razorpay-container {
+		position: fixed !important;
+		inset: 0 !important;
+		width: 100% !important;
+		height: 100dvh !important;
+		max-width: 100vw !important;
+		max-height: 100dvh !important;
+		overflow: hidden !important;
+	}
+
+	body .razorpay-container > iframe.razorpay-checkout-frame,
+	body .razorpay-container > iframe.razorpay-checkout-frame.razorpay-mobile-layout {
+		position: fixed !important;
+		top: 50% !important;
+		left: 50% !important;
+		right: auto !important;
+		bottom: auto !important;
+		transform: translate(-50%, -50%) !important;
+		width: min(88vw, 440px) !important;
+		min-width: 0 !important;
+		max-width: min(88vw, 440px) !important;
+		height: min(74dvh, 700px) !important;
+		min-height: 0 !important;
+		max-height: min(74dvh, 700px) !important;
+		margin: 0 !important;
+		border: 0 !important;
+		border-radius: 20px !important;
+		overflow: hidden !important;
+	}
+}
