@@ -60,9 +60,9 @@ export function TicketedTopBar({
 
 	return (
 		<header className="sticky top-0 z-40 shrink-0 bg-white border-b border-black/10 px-4 sm:px-8 lg:px-12 py-3 sm:py-4">
-			<div className="w-full max-w-[1440px] mx-auto flex items-center justify-between gap-3 sm:gap-4">
+			<div className="w-full max-w-[1440px] mx-auto flex items-center justify-between md:grid md:grid-cols-[1fr_auto_1fr] gap-3 sm:gap-4">
 				{/* Left: Official MeetDay logo */}
-				<div className="flex items-center gap-4 min-w-0">
+				<div className="flex items-center gap-4 min-w-0 md:col-start-1 md:justify-self-start">
 					<Image
 						src="/assets/brand_logo.svg"
 						alt="Meetday"
@@ -81,7 +81,7 @@ export function TicketedTopBar({
 				{flowStep !== "confirmed" && (
 					<nav
 						aria-label="Checkout progress"
-						className="hidden md:flex items-center gap-2 rounded-full bg-slate-50 border-[2px] border-black px-2.5 py-1 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]"
+						className="hidden md:flex md:col-start-2 md:justify-self-center items-center gap-2 rounded-full bg-slate-50 border-[2px] border-black px-2.5 py-1 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]"
 					>
 						{PROGRESS_STEPS.map((step, idx) => {
 							const done = idx < activeIndex
@@ -117,7 +117,7 @@ export function TicketedTopBar({
 				)}
 
 				{/* Right: Account menu pill or Sign in CTA */}
-				<div className="flex items-center gap-2 shrink-0">
+				<div className="flex items-center gap-2 shrink-0 md:col-start-3 md:justify-self-end">
 					{!authLoading &&
 						(userEmail || userDisplayName ? (
 							<div className="relative" ref={menuRef}>
