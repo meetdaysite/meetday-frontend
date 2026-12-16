@@ -203,6 +203,7 @@ export function TicketedEventHero({ event }: TicketedEventHeroProps) {
 	)
 }
 
+
 export function TicketedEventDescriptionCard({
 	description,
 }: {
@@ -254,3 +255,4 @@ export function TicketedEventDescriptionCard({
 		</section>
 	)
 }
+
