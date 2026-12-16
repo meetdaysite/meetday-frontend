@@ -6,7 +6,11 @@ import CheckSvg from "@/icons/outlined/check.svg"
 import UsersGroupSvg from "@/icons/filled/users-group-2.svg"
 import type { TicketedEventTicketsResponse, TicketedEventTier } from "@/lib/ticketedEventsApi"
 import { TicketedOrderSummaryRail } from "./TicketedOrderSummaryRail"
-import { formatInr } from "./ticketedFormatters"
+import {
+	formatInr,
+	type EvaluatedCouponMatch,
+	type LockedCouponHint,
+} from "./ticketedFormatters"
 import {
 	PORTAL_BTN_RED,
 	PORTAL_BTN_WHITE,
@@ -28,6 +32,8 @@ interface TicketedTierSelectorProps {
 	selectedItems: { tier: TicketedEventTier; quantity: number }[]
 	totalSelected: number
 	effectiveMaxOrder: number
+	activeCoupon?: EvaluatedCouponMatch | null
+	nextLockedCoupon?: LockedCouponHint | null
 	loadingTiers: boolean
 	onUpdateQuantity: (tierId: string, delta: number) => void
 	onChangeCode: () => void
@@ -40,6 +46,8 @@ export function TicketedTierSelector({
 	selectedItems,
 	totalSelected,
 	effectiveMaxOrder,
+	activeCoupon = null,
+	nextLockedCoupon = null,
 	loadingTiers,
 	onUpdateQuantity,
 	onChangeCode,
@@ -49,6 +57,7 @@ export function TicketedTierSelector({
 		(sum, item) => sum + item.tier.price * item.quantity,
 		0,
 	)
+	const effectiveSubtotal = activeCoupon ? activeCoupon.discountedSubtotal : estimatedSubtotal
 
 	return (
 		<div className="space-y-6 animate-enter-up">
@@ -237,6 +246,8 @@ export function TicketedTierSelector({
 						selectedItems={selectedItems}
 						totalSelected={totalSelected}
 						estimatedSubtotal={estimatedSubtotal}
+						activeCoupon={activeCoupon}
+						nextLockedCoupon={nextLockedCoupon}
 						loadingTiers={loadingTiers}
 						onContinue={onStartPurchase}
 					/>
@@ -248,12 +259,26 @@ export function TicketedTierSelector({
 				<div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t-[3px] border-black bg-white px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(0,0,0,0.12)] animate-enter-up">
 					<div className="max-w-2xl mx-auto flex items-center justify-between gap-4">
 						<div className="min-w-0">
-							<p className="text-xs font-bold uppercase tracking-wider text-black/50">
-								{totalSelected} {totalSelected === 1 ? "ticket" : "tickets"}
-							</p>
-							<p className="font-heading text-2xl font-black text-black tabular-nums">
-								{estimatedSubtotal === 0 ? "Free" : formatInr(estimatedSubtotal)}
-							</p>
+							<div className="flex flex-wrap items-center gap-1.5">
+								<p className="text-xs font-bold uppercase tracking-wider text-black/50">
+									{totalSelected} {totalSelected === 1 ? "ticket" : "tickets"}
+								</p>
+								{activeCoupon && (
+									<span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-100 border border-black text-[10px] font-mono font-black text-emerald-900">
+										{activeCoupon.coupon.code} (−{formatInr(activeCoupon.discountAmount)})
+									</span>
+								)}
+							</div>
+							<div className="flex items-baseline gap-2">
+								<p className="font-heading text-2xl font-black text-black tabular-nums">
+									{effectiveSubtotal === 0 ? "Free" : formatInr(effectiveSubtotal)}
+								</p>
+								{activeCoupon && estimatedSubtotal > effectiveSubtotal && (
+									<span className="text-xs font-bold text-black/40 line-through tabular-nums">
+										{formatInr(estimatedSubtotal)}
+									</span>
+								)}
+							</div>
 						</div>
 						<button
 							type="button"

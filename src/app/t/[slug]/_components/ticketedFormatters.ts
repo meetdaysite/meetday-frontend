@@ -1,4 +1,4 @@
-import type { TicketedEventSummary } from "@/lib/ticketedEventsApi"
+import type { TicketedEligibleCoupon, TicketedEventSummary } from "@/lib/ticketedEventsApi"
 
 export function formatInr(amount: number | string): string {
 	const num = Number(amount)
@@ -93,4 +93,78 @@ export function buildVenueMapUrl(
 	}
 	const query = [event.venueName, event.fullAddress, event.city].filter(Boolean).join(", ")
 	return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}` : null
+}
+
+export function formatCouponDiscountLabel(coupon: TicketedEligibleCoupon): string {
+	return coupon.discountType === "PERCENTAGE"
+		? `${coupon.discountValue}% OFF${
+				coupon.maxDiscountAmount ? ` (up to ${formatInr(coupon.maxDiscountAmount)})` : ""
+			}`
+		: `${formatInr(coupon.discountValue)} OFF`
+}
+
+export function computeCouponDiscountAmount(
+	coupon: TicketedEligibleCoupon,
+	subtotal: number,
+): number {
+	if (subtotal <= 0) return 0
+	if (coupon.minOrderValue !== null && subtotal < coupon.minOrderValue) return 0
+
+	let discount =
+		coupon.discountType === "PERCENTAGE"
+			? subtotal * (coupon.discountValue / 100)
+			: Math.min(coupon.discountValue, subtotal)
+
+	if (coupon.maxDiscountAmount !== null) {
+		discount = Math.min(discount, coupon.maxDiscountAmount)
+	}
+
+	return Math.max(0, Math.round(discount * 100) / 100)
+}
+
+export interface EvaluatedCouponMatch {
+	coupon: TicketedEligibleCoupon
+	discountAmount: number
+	discountedSubtotal: number
+}
+
+export interface LockedCouponHint {
+	coupon: TicketedEligibleCoupon
+	shortfall: number
+}
+
+export function evaluateCommunityCoupons(
+	coupons: TicketedEligibleCoupon[] | undefined,
+	subtotal: number,
+): {
+	bestMatch: EvaluatedCouponMatch | null
+	nextLocked: LockedCouponHint | null
+} {
+	if (!coupons || coupons.length === 0 || subtotal <= 0) {
+		return { bestMatch: null, nextLocked: null }
+	}
+
+	let bestMatch: EvaluatedCouponMatch | null = null
+	let nextLocked: LockedCouponHint | null = null
+
+	for (const coupon of coupons) {
+		const minOrder = coupon.minOrderValue ?? 0
+		if (subtotal >= minOrder) {
+			const discountAmount = computeCouponDiscountAmount(coupon, subtotal)
+			if (discountAmount > 0 && (!bestMatch || discountAmount > bestMatch.discountAmount)) {
+				bestMatch = {
+					coupon,
+					discountAmount,
+					discountedSubtotal: Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100),
+				}
+			}
+		} else {
+			const shortfall = Math.max(0, Math.round((minOrder - subtotal) * 100) / 100)
+			if (!nextLocked || shortfall < nextLocked.shortfall) {
+				nextLocked = { coupon, shortfall }
+			}
+		}
+	}
+
+	return { bestMatch, nextLocked }
 }

@@ -19,7 +19,6 @@ interface TicketedEventHeroProps {
 }
 
 export function TicketedEventHero({ event }: TicketedEventHeroProps) {
-	const [descExpanded, setDescExpanded] = useState(false)
 	const [posterLoadFailed, setPosterLoadFailed] = useState(false)
 
 	const poster = parseTicketDatePoster(event.eventDate, event.endDate)
@@ -29,8 +28,6 @@ export function TicketedEventHero({ event }: TicketedEventHeroProps) {
 	const relativeLabel = getRelativeEventLabel(event.eventDate)
 	const mapsUrl = buildVenueMapUrl(event)
 	const hasPosterImage = Boolean(event.posterUrl && !posterLoadFailed)
-
-	const hasLongDescription = Boolean(event.description && event.description.length > 120)
 
 	return (
 		<section
@@ -104,8 +101,8 @@ export function TicketedEventHero({ event }: TicketedEventHeroProps) {
 			</div>
 
 			{/* Right Main White Showcase Stage */}
-			<div className="flex-1 min-w-0 bg-white p-4 sm:p-5 lg:px-6 lg:py-4 flex flex-col justify-between gap-2.5 sm:gap-3">
-				<div className="space-y-2 sm:space-y-2.5">
+			<div className="flex-1 min-w-0 bg-white p-4 sm:p-6 lg:px-7 lg:py-5 flex flex-col justify-center">
+				<div className="space-y-3">
 					{/* Top Row: City eyebrow left + 'In X Days' top-right corner */}
 					<div className="flex items-start justify-between gap-3">
 						{event.city ? (
@@ -201,25 +198,56 @@ export function TicketedEventHero({ event }: TicketedEventHeroProps) {
 						</div>
 					)}
 				</div>
+			</div>
+		</section>
+	)
+}
 
-				{/* Optional About Description */}
-				{event.description && (
-					<div className="pt-2 border-t-2 border-black/10">
-						<p
-							className={`text-xs sm:text-sm font-semibold text-black/65 leading-snug whitespace-pre-line ${descExpanded ? "lg:max-h-20 lg:overflow-y-auto lg:pr-1" : "line-clamp-2"
-								}`}
+export function TicketedEventDescriptionCard({
+	description,
+}: {
+	description?: string | null
+}) {
+	const [expanded, setExpanded] = useState(false)
+	const trimmed = description?.trim()
+	if (!trimmed) return null
+
+	const isLong = trimmed.length > 380 || trimmed.split("\n").length > 5
+
+	return (
+		<section
+			aria-label="About the event"
+			className={`${PORTAL_CARD} overflow-hidden animate-enter-up`}
+		>
+			<div className="flex items-center justify-between gap-3 bg-[#EE2C2C] border-b-[2px] border-black px-4 sm:px-7 py-3">
+				<h2 className="font-heading text-sm sm:text-base font-black uppercase tracking-wider text-white">
+					About This Event
+				</h2>
+				{isLong && (
+					<span className="text-[11px] font-bold text-white/90">
+						{expanded ? "Full details" : "Event overview"}
+					</span>
+				)}
+			</div>
+
+			<div className="bg-amber-50 px-4 sm:px-7 py-4 sm:py-5 space-y-3">
+				<p
+					className={`text-sm sm:text-[15px] font-semibold text-black/80 leading-relaxed whitespace-pre-line break-words ${
+						isLong && !expanded ? "line-clamp-6" : ""
+					}`}
+				>
+					{trimmed}
+				</p>
+
+				{isLong && (
+					<div>
+						<button
+							type="button"
+							onClick={() => setExpanded((v) => !v)}
+							className={`px-3.5 py-1.5 text-xs ${PORTAL_BTN_WHITE}`}
 						>
-							{event.description}
-						</p>
-						{hasLongDescription && (
-							<button
-								type="button"
-								onClick={() => setDescExpanded((v) => !v)}
-								className="mt-1 text-[11px] font-black uppercase tracking-wider text-[#6C32D1] hover:text-[#EE2C2C] transition-colors cursor-pointer"
-							>
-								{descExpanded ? "Show less ↑" : "Read more ↓"}
-							</button>
-						)}
+							{expanded ? "Show less ↑" : "Read more ↓"}
+						</button>
 					</div>
 				)}
 			</div>

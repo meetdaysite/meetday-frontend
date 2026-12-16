@@ -2,9 +2,54 @@
 
 import { Icon } from "@/components/ui/Icon"
 import TicketSvg from "@/icons/filled/ticket.svg"
-import type { TicketedEventTier } from "@/lib/ticketedEventsApi"
-import { formatInr } from "./ticketedFormatters"
+import type { TicketedEligibleCoupon, TicketedEventTier } from "@/lib/ticketedEventsApi"
+import {
+	formatCouponDiscountLabel,
+	formatInr,
+	type EvaluatedCouponMatch,
+	type LockedCouponHint,
+} from "./ticketedFormatters"
 import { PORTAL_BTN_YELLOW, PORTAL_CARD } from "./ticketedPortalStyles"
+
+interface CouponDiscountSummaryRowProps {
+	couponCode: string | null | undefined
+	couponMeta?: TicketedEligibleCoupon | null
+	discountAmount: number
+	animate?: boolean
+}
+
+export function CouponDiscountSummaryRow({
+	couponCode,
+	couponMeta = null,
+	discountAmount,
+	animate = false,
+}: CouponDiscountSummaryRowProps) {
+	return (
+		<div
+			className={`flex items-start justify-between gap-2 rounded-xl bg-emerald-50 border border-emerald-300 px-3 py-2 text-[#15803D] font-bold${
+				animate ? " animate-pop-in" : ""
+			}`}
+		>
+			<div className="min-w-0 space-y-0.5">
+				<div className="flex flex-wrap items-center gap-1.5">
+					<span>Coupon Discount</span>
+					{couponCode && (
+						<span className="font-mono text-[11px] font-black uppercase px-1.5 py-0.5 rounded bg-white border border-black/30 text-black">
+							{couponCode}
+						</span>
+					)}
+				</div>
+				{couponMeta && (
+					<p className="text-[11px] font-semibold text-emerald-800/80">
+						{formatCouponDiscountLabel(couponMeta)}
+						{couponMeta.description ? ` · ${couponMeta.description}` : ""}
+					</p>
+				)}
+			</div>
+			<span className="font-black tabular-nums shrink-0">−{formatInr(discountAmount)}</span>
+		</div>
+	)
+}
 
 interface SelectedLineItem {
 	tier: TicketedEventTier
@@ -15,6 +60,8 @@ interface TicketedOrderSummaryRailProps {
 	selectedItems: SelectedLineItem[]
 	totalSelected: number
 	estimatedSubtotal: number
+	activeCoupon?: EvaluatedCouponMatch | null
+	nextLockedCoupon?: LockedCouponHint | null
 	loadingTiers: boolean
 	onContinue: () => void
 }
@@ -23,11 +70,15 @@ export function TicketedOrderSummaryRail({
 	selectedItems,
 	totalSelected,
 	estimatedSubtotal,
+	activeCoupon = null,
+	nextLockedCoupon = null,
 	loadingTiers,
 	onContinue,
 }: TicketedOrderSummaryRailProps) {
 	const hasSelection = totalSelected > 0
 	const allFree = hasSelection && selectedItems.every((i) => i.tier.isFree || i.tier.price === 0)
+	const effectiveSubtotal = activeCoupon ? activeCoupon.discountedSubtotal : estimatedSubtotal
+	const isFinalFree = hasSelection && (allFree || effectiveSubtotal === 0)
 
 	return (
 		<div className={`${PORTAL_CARD} p-6 sm:p-7 flex flex-col gap-5 lg:sticky lg:top-6`}>
@@ -79,13 +130,50 @@ export function TicketedOrderSummaryRail({
 				)}
 			</div>
 
-			<div className="border-t-2 border-black/10 pt-4 flex items-baseline justify-between">
-				<span className="text-sm font-black uppercase tracking-wider text-black">
-					Subtotal
-				</span>
-				<span className="font-heading text-3xl font-black text-[#EE2C2C] tabular-nums">
-					{!hasSelection ? "₹0" : allFree ? "Free" : formatInr(estimatedSubtotal)}
-				</span>
+			{hasSelection && !activeCoupon && nextLockedCoupon && (
+				<div className="rounded-2xl border-[2px] border-dashed border-black/30 bg-amber-50/70 px-3.5 py-2 text-[11px] font-bold text-amber-900">
+					Add items worth <span className="font-black">{formatInr(nextLockedCoupon.shortfall)}</span> more to unlock{" "}
+					<span className="font-mono font-black">{nextLockedCoupon.coupon.code}</span> (
+					{formatCouponDiscountLabel(nextLockedCoupon.coupon)})
+				</div>
+			)}
+
+			<div className="border-t-2 border-black/10 pt-4 space-y-2.5 text-sm">
+				{hasSelection && activeCoupon && (
+					<>
+						<div className="flex items-center justify-between text-black/65 font-semibold">
+							<span>Base Price</span>
+							<span className="font-black text-black tabular-nums">
+								{formatInr(estimatedSubtotal)}
+							</span>
+						</div>
+						<CouponDiscountSummaryRow
+							couponCode={activeCoupon.coupon.code}
+							couponMeta={activeCoupon.coupon}
+							discountAmount={activeCoupon.discountAmount}
+							animate
+						/>
+					</>
+				)}
+				<div
+					className={`flex items-baseline justify-between gap-2${
+						hasSelection && activeCoupon ? " pt-2.5 border-t-2 border-black/10" : ""
+					}`}
+				>
+					<div>
+						<span className="block text-sm font-black uppercase tracking-wider text-black">
+							{activeCoupon ? "Total" : "Subtotal"}
+						</span>
+						{hasSelection && !isFinalFree && (
+							<span className="block text-[10px] font-bold text-black/45">
+								+ Base fee &amp; GST at checkout
+							</span>
+						)}
+					</div>
+					<span className="font-heading text-3xl font-black text-[#EE2C2C] tabular-nums">
+						{!hasSelection ? "₹0" : isFinalFree ? "Free" : formatInr(effectiveSubtotal)}
+					</span>
+				</div>
 			</div>
 
 			<button

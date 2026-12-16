@@ -226,16 +226,17 @@ export async function getTicketedEventTickets(
 		cache: "no-store",
 	})
 
+	const json = await res.json().catch(() => ({}))
 	if (res.status === 401 || res.status === 403) {
-		throw new CommunityTokenExpiredError(res.status)
+		const msg = extractApiMessage(json, "Community access session expired")
+		throw new CommunityTokenExpiredError(res.status, msg)
 	}
 	if (res.status === 404) {
 		throw new CommunityTokenExpiredError(404, "Event is no longer available")
 	}
-	const json = await res.json().catch(() => ({}))
 	if (!res.ok) {
-		const msg = Array.isArray(json?.message) ? json.message[0] : json?.message
-		throw new Error(typeof msg === "string" ? msg : "Failed to load tickets")
+		const msg = extractApiMessage(json, "Failed to load tickets")
+		throw new Error(msg)
 	}
 	return (json?.data ?? json) as TicketedEventTicketsResponse
 }

@@ -13,6 +13,7 @@ import type {
 	TicketedOrderQuote,
 } from "@/lib/ticketedEventsApi"
 import { formatInr } from "./ticketedFormatters"
+import { CouponDiscountSummaryRow } from "./TicketedOrderSummaryRail"
 import {
 	PORTAL_BTN_WHITE,
 	PORTAL_BTN_YELLOW,
@@ -100,7 +101,7 @@ export function TicketedCheckoutPanel({
 					: `Pay ${formatInr(quote.totalAmount)}`
 
 	const renderSummaryBreakdown = () => (
-		<div className={`${PORTAL_CARD} p-4 sm:p-7 flex-1 flex flex-col justify-between gap-5`}>
+		<div className={`${PORTAL_CARD} p-4 sm:p-7 flex flex-col gap-5`}>
 			<div className="space-y-4 sm:space-y-5">
 				<div className="flex items-center justify-between gap-2">
 					<h3 className="font-heading text-xl font-black text-black">Order Summary</h3>
@@ -166,12 +167,15 @@ export function TicketedCheckoutPanel({
 							</span>
 						</div>
 						{quote.discountAmount > 0 && (
-							<div className="flex items-center justify-between text-[#15803D] font-bold">
-								<span>Discount{quote.couponCode ? ` (${quote.couponCode})` : ""}</span>
-								<span className="font-black tabular-nums">
-									−{formatInr(quote.discountAmount)}
-								</span>
-							</div>
+							<CouponDiscountSummaryRow
+								couponCode={quote.couponCode}
+								couponMeta={
+									(ticketsData.availableCoupons ?? []).find(
+										(c) => c.code === quote.couponCode,
+									) ?? null
+								}
+								discountAmount={quote.discountAmount}
+							/>
 						)}
 						{quote.platformFee > 0 && (
 							<div className="flex items-center justify-between text-black/65 font-semibold">
@@ -228,14 +232,14 @@ export function TicketedCheckoutPanel({
 	)
 
 	return (
-		<div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 lg:items-stretch animate-enter-up">
+		<div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 lg:items-start animate-enter-up">
 			{/* Left Column: Buyer Details + Purple Promo Card */}
 			<div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-6">
 				{/* Buyer Details Card */}
 				<form
 					id="ticketed-checkout-form"
 					onSubmit={onPaySubmit}
-					className={`${PORTAL_CARD} p-4 sm:p-8 flex-1 flex flex-col justify-between gap-5 sm:gap-6`}
+					className={`${PORTAL_CARD} p-4 sm:p-8 flex flex-col gap-5 sm:gap-6`}
 				>
 					<div className="space-y-5 sm:space-y-6">
 						<div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-black/10 pb-3.5 sm:pb-4">
@@ -500,8 +504,8 @@ export function TicketedCheckoutPanel({
 				</div>
 			</div>
 
-			{/* Right Column (Desktop equal height with Left Cards) */}
-			<aside className="hidden lg:flex lg:col-span-5 xl:col-span-4 flex-col">
+			{/* Right Column (Desktop sticky rail, compact height) */}
+			<aside className="hidden lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-6">
 				{renderSummaryBreakdown()}
 			</aside>
 		</div>

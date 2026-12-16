@@ -12,6 +12,7 @@ import {
 import { auth } from "@/lib/firebase"
 import { Icon } from "@/components/ui/Icon"
 import { Skeleton } from "@/components/ui/Skeleton"
+import TicketSaleSvg from "@/icons/filled/ticket-sale.svg"
 import TicketSvg from "@/icons/filled/ticket.svg"
 import { useAuthStore } from "@/store/authStore"
 import { useAttendeeProfileStore } from "@/store/attendeeProfileStore"
@@ -52,9 +53,18 @@ import {
 	TicketedConfirmationView,
 	TicketedConfirmingView,
 } from "./_components/TicketedConfirmationView"
-import { TicketedEventHero } from "./_components/TicketedEventHero"
+import {
+	TicketedEventDescriptionCard,
+	TicketedEventHero,
+} from "./_components/TicketedEventHero"
 import { TicketedTierSelector } from "./_components/TicketedTierSelector"
 import { TicketedTopBar, type FlowVisualStep } from "./_components/TicketedTopBar"
+import {
+	computeCouponDiscountAmount,
+	evaluateCommunityCoupons,
+	formatInr,
+	type EvaluatedCouponMatch,
+} from "./_components/ticketedFormatters"
 import { PORTAL_BTN_YELLOW } from "./_components/ticketedPortalStyles"
 
 interface PageProps {
@@ -70,6 +80,12 @@ type StoredAccess = {
 type CheckoutStep = "browse" | "checkout" | "confirming" | "confirmed"
 
 const PHONE_REGEX = /^\+?[0-9\s\-()]{7,20}$/
+
+function formatCommunityExpiredMessage(err: CommunityTokenExpiredError): string {
+	return err.message && err.message !== "Community access session expired"
+		? err.message
+		: "Your community access session has expired. Please enter your code again."
+}
 
 const accessStorageKey = (slug: string) => `meetday:ticketed:access:${slug}`
 const qtyStorageKey = (slug: string) => `meetday:ticketed:qty:${slug}`
@@ -188,8 +204,13 @@ export default function TicketedEventPage({ params }: PageProps) {
 	const [formError, setFormError] = useState<string | null>(null)
 	const [couponInput, setCouponInput] = useState("")
 	const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null)
+	const [appliedCouponSource, setAppliedCouponSource] = useState<"auto" | "manual" | null>(null)
 	const [couponLoading, setCouponLoading] = useState(false)
 	const [couponError, setCouponError] = useState<string | null>(null)
+	const [autoCouponNotice, setAutoCouponNotice] = useState<{
+		code: string
+		discountAmount: number
+	} | null>(null)
 	const [quote, setQuote] = useState<TicketedOrderQuote | null>(null)
 	const [quoteLoading, setQuoteLoading] = useState(false)
 	const [quoteError, setQuoteError] = useState<string | null>(null)
@@ -224,6 +245,40 @@ export default function TicketedEventPage({ params }: PageProps) {
 	const payInFlightRef = useRef(false)
 	const releasedOrderIdsRef = useRef<Set<string>>(new Set())
 	const cachedAuthTokenRef = useRef<string | undefined>(undefined)
+	const couponUserActionRef = useRef<"removed" | "manual" | null>(null)
+	const userInteractedCartRef = useRef(false)
+	const hasCelebratedAutoCouponRef = useRef(false)
+	const autoCouponTimerRef = useRef<number | null>(null)
+
+	const dismissAutoCouponNotice = useCallback(() => {
+		if (autoCouponTimerRef.current !== null) {
+			window.clearTimeout(autoCouponTimerRef.current)
+			autoCouponTimerRef.current = null
+		}
+		setAutoCouponNotice(null)
+	}, [])
+
+	const triggerCouponCelebration = useCallback(() => {
+		import("canvas-confetti")
+			.then((mod) => {
+				const confetti = mod.default
+				confetti({
+					particleCount: 48,
+					spread: 60,
+					origin: { y: 0.72 },
+					colors: ["#FFC940", "#6C32D1", "#16A34A", "#EE2C2C"],
+				})
+			})
+			.catch(() => undefined)
+	}, [])
+
+	useEffect(() => {
+		return () => {
+			if (autoCouponTimerRef.current !== null) {
+				window.clearTimeout(autoCouponTimerRef.current)
+			}
+		}
+	}, [])
 
 	const ensureAttendeeRegistered = useCallback(
 		async (email: string | null, displayName: string | null) => {
@@ -264,12 +319,20 @@ export default function TicketedEventPage({ params }: PageProps) {
 			setPendingOrder(null)
 			setQuote(null)
 			setQuoteError(null)
+			couponUserActionRef.current = null
+			userInteractedCartRef.current = false
+			hasCelebratedAutoCouponRef.current = false
+			dismissAutoCouponNotice()
+			setAppliedCoupon(null)
+			setAppliedCouponSource(null)
+			setCouponInput("")
+			setCouponError(null)
 			setStep("browse")
 			if (notice) {
 				setCodeError(notice)
 			}
 		},
-		[slug],
+		[slug, dismissAutoCouponNotice],
 	)
 
 	const fetchGatedTickets = useCallback(
@@ -307,11 +370,17 @@ export default function TicketedEventPage({ params }: PageProps) {
 				return true
 			} catch (err) {
 				if (err instanceof CommunityTokenExpiredError) {
-					handleSessionExpired(
-						isRestore
-							? "Your community access session has expired. Please enter your code again."
-							: undefined,
-					)
+					const activePending = pendingOrderRef.current
+					if (activePending && !releasedOrderIdsRef.current.has(activePending.id)) {
+						releasedOrderIdsRef.current.add(activePending.id)
+						pendingOrderRef.current = null
+						void cancelPendingTicketedOrder(activePending.id)
+					}
+					const msg = formatCommunityExpiredMessage(err)
+					if (!isRestore) {
+						toast.error(msg)
+					}
+					handleSessionExpired(msg)
 					return false
 				}
 				if (!silent) {
@@ -365,11 +434,11 @@ export default function TicketedEventPage({ params }: PageProps) {
 		return () => window.removeEventListener("pagehide", handlePageHide)
 	}, [])
 
-	// Keep multi-device availability fresh while browsing or on tab focus
+	// Keep multi-device availability fresh & detect community code rotation while browsing/checkout
 	useEffect(() => {
 		if (!accessToken || !ticketsData || step === "confirmed" || step === "confirming") return
 		const refresh = () => {
-			if (payInFlightRef.current || pendingOrderRef.current) return
+			if (payInFlightRef.current) return
 			void fetchGatedTickets(accessToken, verifiedCommunityCode, false, true)
 		}
 		const onFocus = () => refresh()
@@ -379,8 +448,8 @@ export default function TicketedEventPage({ params }: PageProps) {
 		window.addEventListener("focus", onFocus)
 		document.addEventListener("visibilitychange", onVisibilityChange)
 		const timer = window.setInterval(() => {
-			if (step === "browse") refresh()
-		}, 20_000)
+			if (step === "browse" || step === "checkout") refresh()
+		}, 8_000)
 
 		return () => {
 			window.removeEventListener("focus", onFocus)
@@ -540,6 +609,9 @@ export default function TicketedEventPage({ params }: PageProps) {
 		if (!ticketsData) return
 		const tier = ticketsData.tiers.find((t) => t.id === tierId)
 		if (!tier) return
+		if (delta > 0) {
+			userInteractedCartRef.current = true
+		}
 
 		const maxOrder =
 			ticketsData.remainingCap !== null
@@ -613,6 +685,100 @@ export default function TicketedEventPage({ params }: PageProps) {
 		[quantities],
 	)
 
+	const estimatedSubtotal = useMemo(
+		() => selectedItems.reduce((sum, i) => sum + i.tier.price * i.quantity, 0),
+		[selectedItems],
+	)
+
+	const couponEvaluation = useMemo(
+		() => evaluateCommunityCoupons(ticketsData?.availableCoupons, estimatedSubtotal),
+		[ticketsData?.availableCoupons, estimatedSubtotal],
+	)
+
+	const activeSummaryCoupon = useMemo<EvaluatedCouponMatch | null>(() => {
+		if (estimatedSubtotal <= 0 || !ticketsData) return null
+		if (appliedCoupon) {
+			const matched = (ticketsData.availableCoupons ?? []).find((c) => c.code === appliedCoupon)
+			if (matched) {
+				const disc = computeCouponDiscountAmount(matched, estimatedSubtotal)
+				if (disc > 0) {
+					return {
+						coupon: matched,
+						discountAmount: disc,
+						discountedSubtotal: Math.max(0, Math.round((estimatedSubtotal - disc) * 100) / 100),
+					}
+				}
+			}
+		}
+		if (couponUserActionRef.current === "removed") return null
+		return couponEvaluation.bestMatch
+	}, [estimatedSubtotal, ticketsData, appliedCoupon, couponEvaluation.bestMatch])
+
+	useEffect(() => {
+		if (!ticketsData || step === "confirmed" || step === "confirming") return
+		if (totalSelected === 0 || estimatedSubtotal <= 0) {
+			couponUserActionRef.current = null
+			dismissAutoCouponNotice()
+			if (appliedCoupon !== null) {
+				setAppliedCoupon(null)
+				setCouponInput("")
+				setAppliedCouponSource(null)
+			}
+			return
+		}
+
+		if (couponUserActionRef.current === "removed") return
+
+		if (couponUserActionRef.current === "manual" && appliedCoupon) {
+			const matched = (ticketsData.availableCoupons ?? []).find((c) => c.code === appliedCoupon)
+			if (matched && matched.minOrderValue !== null && estimatedSubtotal < matched.minOrderValue) {
+				couponUserActionRef.current = null
+			} else {
+				return
+			}
+		}
+
+		const autoCode = couponEvaluation.bestMatch?.coupon.code ?? null
+		if (autoCode !== appliedCoupon || (autoCode && appliedCouponSource !== "auto")) {
+			setAppliedCoupon(autoCode)
+			setCouponInput(autoCode ?? "")
+			setAppliedCouponSource(autoCode ? "auto" : null)
+			setCouponError(null)
+		}
+
+		if (
+			step === "browse" &&
+			autoCode &&
+			couponEvaluation.bestMatch &&
+			userInteractedCartRef.current &&
+			!hasCelebratedAutoCouponRef.current
+		) {
+			hasCelebratedAutoCouponRef.current = true
+			triggerCouponCelebration()
+			if (autoCouponTimerRef.current !== null) {
+				window.clearTimeout(autoCouponTimerRef.current)
+			}
+			setAutoCouponNotice({
+				code: autoCode,
+				discountAmount: couponEvaluation.bestMatch.discountAmount,
+			})
+			autoCouponTimerRef.current = window.setTimeout(() => {
+				autoCouponTimerRef.current = null
+				setAutoCouponNotice(null)
+			}, 4500)
+		}
+	}, [
+		ticketsData,
+		step,
+		totalSelected,
+		estimatedSubtotal,
+		appliedCoupon,
+		appliedCouponSource,
+		couponEvaluation.bestMatch,
+		dismissAutoCouponNotice,
+		triggerCouponCelebration,
+	])
+
 	const effectiveMaxOrder = ticketsData
 		? ticketsData.remainingCap !== null
 			? Math.min(ticketsData.maxQuantityPerOrder, ticketsData.remainingCap)
@@ -620,7 +786,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 		: 10
 
 	const loadServerQuote = useCallback(
-		async (couponToValidate?: string | null) => {
+		async (couponToValidate?: string | null, opts?: { fallbackOnAutoRejected?: boolean }) => {
 			if (!ticketsData || !accessToken || !user || orderItemsPayload.length === 0) return null
 			setQuoteLoading(true)
 			if (!couponToValidate) {
@@ -642,10 +808,37 @@ export default function TicketedEventPage({ params }: PageProps) {
 				return result
 			} catch (err) {
 				if (err instanceof CommunityTokenExpiredError) {
-					handleSessionExpired("Your community access session expired. Please enter your code again.")
+					const msg = formatCommunityExpiredMessage(err)
+					toast.error(msg)
+					handleSessionExpired(msg)
 					return null
 				}
 				if (err instanceof CouponNotEligibleError) {
+					if (opts?.fallbackOnAutoRejected && couponToValidate) {
+						couponUserActionRef.current = "removed"
+						setAppliedCoupon(null)
+						setCouponInput("")
+						setAppliedCouponSource(null)
+						setCouponError(null)
+						try {
+							const fallbackResult = await fetchTicketedOrderQuote({
+								eventId: ticketsData.eventId,
+								items: orderItemsPayload,
+								accessToken,
+							})
+							setQuote(fallbackResult)
+							setQuoteError(null)
+							return fallbackResult
+						} catch (fallbackErr) {
+							if (fallbackErr instanceof CommunityTokenExpiredError) {
+								const msg = formatCommunityExpiredMessage(fallbackErr)
+								toast.error(msg)
+								handleSessionExpired(msg)
+								return null
+							}
+							// fall through to error handling below if base quote fails
+						}
+					}
 					setCouponError(err.message)
 					return null
 				}
@@ -673,7 +866,9 @@ export default function TicketedEventPage({ params }: PageProps) {
 			!quoteError &&
 			!quoteLoading
 		) {
-			void loadServerQuote(appliedCoupon)
+			void loadServerQuote(appliedCoupon, {
+				fallbackOnAutoRejected: appliedCouponSource === "auto",
+			})
 		}
 	}, [
 		step,
@@ -685,6 +880,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 		quoteError,
 		quoteLoading,
 		appliedCoupon,
+		appliedCouponSource,
 		loadServerQuote,
 	])
 
@@ -719,20 +915,6 @@ export default function TicketedEventPage({ params }: PageProps) {
 		}
 	}
 
-	function triggerCouponCelebration() {
-		import("canvas-confetti")
-			.then((mod) => {
-				const confetti = mod.default
-				confetti({
-					particleCount: 48,
-					spread: 60,
-					origin: { y: 0.72 },
-					colors: ["#FFC940", "#6C32D1", "#16A34A", "#EE2C2C"],
-				})
-			})
-			.catch(() => undefined)
-	}
-
 	async function applyCouponCode(rawCode: string) {
 		const trimmed = rawCode.trim().toUpperCase()
 		if (!trimmed) {
@@ -746,7 +928,9 @@ export default function TicketedEventPage({ params }: PageProps) {
 		const updatedQuote = await loadServerQuote(trimmed)
 		setCouponLoading(false)
 		if (updatedQuote) {
+			couponUserActionRef.current = "manual"
 			setAppliedCoupon(updatedQuote.couponCode ?? trimmed)
+			setAppliedCouponSource("manual")
 			setCouponInput(updatedQuote.couponCode ?? trimmed)
 			triggerCouponCelebration()
 			toast.success("Coupon applied!")
@@ -760,7 +944,9 @@ export default function TicketedEventPage({ params }: PageProps) {
 
 	async function handleRemoveCoupon() {
 		await releasePendingIfAny()
+		couponUserActionRef.current = "removed"
 		setAppliedCoupon(null)
+		setAppliedCouponSource(null)
 		setCouponInput("")
 		setCouponError(null)
 		await loadServerQuote(null)
@@ -1025,6 +1211,10 @@ export default function TicketedEventPage({ params }: PageProps) {
 				cachedAuthTokenRef.current = await auth.currentUser.getIdToken().catch(() => undefined)
 			}
 
+			if (pendingOrder) {
+				await getTicketedEventTickets(slug, accessToken)
+			}
+
 			const order =
 				pendingOrder ??
 				(await createTicketedOrder({
@@ -1140,15 +1330,24 @@ export default function TicketedEventPage({ params }: PageProps) {
 			}
 			rzp.open()
 		} catch (err) {
+			if (err instanceof CommunityTokenExpiredError) {
+				const orderToCancel = createdOrderId ?? pendingOrder?.id ?? null
+				if (orderToCancel && !releasedOrderIdsRef.current.has(orderToCancel)) {
+					releasedOrderIdsRef.current.add(orderToCancel)
+					pendingOrderRef.current = null
+					void cancelPendingTicketedOrder(orderToCancel)
+				}
+				payInFlightRef.current = false
+				setSubmitting(false)
+				const msg = formatCommunityExpiredMessage(err)
+				toast.error(msg)
+				handleSessionExpired(msg)
+				return
+			}
 			if (createdOrderId) {
 				await releasePendingOrderNow(createdOrderId)
 			}
 			payInFlightRef.current = false
-			if (err instanceof CommunityTokenExpiredError) {
-				setSubmitting(false)
-				handleSessionExpired("Your community access session expired. Please enter your code again.")
-				return
-			}
 			if (err instanceof TicketedCapacityConflictError) {
 				setPendingOrder(null)
 				setSubmitting(false)
@@ -1187,7 +1386,12 @@ export default function TicketedEventPage({ params }: PageProps) {
 		setConfirmingTimedOut(false)
 		setPendingOrder(null)
 		setQuantities({})
+		couponUserActionRef.current = null
+		userInteractedCartRef.current = false
+		hasCelebratedAutoCouponRef.current = false
+		dismissAutoCouponNotice()
 		setAppliedCoupon(null)
+		setAppliedCouponSource(null)
 		setCouponInput("")
 		setCouponError(null)
 		setQuote(null)
@@ -1281,6 +1485,40 @@ export default function TicketedEventPage({ params }: PageProps) {
 				onSignOut={() => void signOut()}
 			/>
 
+			{autoCouponNotice && (
+				<div
+					role="status"
+					aria-live="polite"
+					className="fixed top-5 inset-x-4 z-[80] flex justify-center pointer-events-none"
+				>
+					<div className="pointer-events-auto max-w-md w-full sm:w-auto border-[3px] border-black bg-[#FFC940] rounded-2xl px-4 py-3 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] flex items-center gap-3 animate-pop-in">
+						<div className="size-9 rounded-xl bg-[#6C32D1] border-[2px] border-black flex items-center justify-center shrink-0">
+							<Icon as={TicketSaleSvg} size="sm" color="inverse" />
+						</div>
+						<div className="min-w-0 flex-1 leading-snug">
+							<p className="font-heading text-sm font-black text-black">
+								Congratulations!{" "}
+								<span className="font-mono uppercase px-1.5 py-0.5 rounded bg-white border border-black/40 text-xs">
+									{autoCouponNotice.code}
+								</span>{" "}
+								auto-applied
+							</p>
+							<p className="text-[11px] font-bold text-black/75 mt-0.5">
+								Saving {formatInr(autoCouponNotice.discountAmount)} on your tickets
+							</p>
+						</div>
+						<button
+							type="button"
+							onClick={dismissAutoCouponNotice}
+							aria-label="Dismiss coupon notification"
+							className="shrink-0 p-1 text-black/60 hover:text-black font-black text-sm leading-none cursor-pointer"
+						>
+							✕
+						</button>
+					</div>
+				</div>
+			)}
+
 			{/* Spacious full-width scrollable workspace inside the rounded-[36px] white portal card */}
 			<main ref={mainRef} className="flex-1 lg:overflow-y-auto px-3.5 sm:px-8 lg:px-12 py-4 sm:py-8 lg:py-10">
 				<div
@@ -1303,6 +1541,10 @@ export default function TicketedEventPage({ params }: PageProps) {
 					) : (
 						<>
 							<TicketedEventHero event={event} />
+
+							{step !== "confirmed" && step !== "confirming" && (
+								<TicketedEventDescriptionCard description={event.description} />
+							)}
 
 							{user && existingOrderId && step !== "confirmed" && step !== "confirming" && (
 								<section className="bg-[#F0FDF4] border-[3px] border-black rounded-[22px] sm:rounded-[24px] p-4 sm:px-6 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] animate-pop-in">
@@ -1399,6 +1641,8 @@ export default function TicketedEventPage({ params }: PageProps) {
 									selectedItems={selectedItems}
 									totalSelected={totalSelected}
 									effectiveMaxOrder={effectiveMaxOrder}
+									activeCoupon={activeSummaryCoupon}
+									nextLockedCoupon={couponEvaluation.nextLocked}
 									loadingTiers={loadingTiers}
 									onUpdateQuantity={updateQuantity}
 									onChangeCode={() => handleSessionExpired()}
