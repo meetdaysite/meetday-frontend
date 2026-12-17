@@ -8,13 +8,21 @@ import {
 	getRedirectResult,
 	signInWithPopup,
 	signInWithRedirect,
+	type User as FirebaseUser,
 } from "firebase/auth"
 import { auth } from "@/lib/firebase"
 import { Icon } from "@/components/ui/Icon"
 import { Skeleton } from "@/components/ui/Skeleton"
 import TicketSaleSvg from "@/icons/filled/ticket-sale.svg"
 import TicketSvg from "@/icons/filled/ticket.svg"
-import { useAuthStore } from "@/store/authStore"
+import {
+	DEFAULT_COUNTRY,
+	formatE164Phone,
+	isValidPhoneInput,
+	parseE164Phone,
+	type Country,
+} from "@/lib/countries"
+import { useAuthStore, writeLastAuthMethod } from "@/store/authStore"
 import { useAttendeeProfileStore } from "@/store/attendeeProfileStore"
 import { getAuthMe, registerAttendee } from "@/lib/api"
 import {
@@ -78,8 +86,6 @@ type StoredAccess = {
 }
 
 type CheckoutStep = "browse" | "checkout" | "confirming" | "confirmed"
-
-const PHONE_REGEX = /^\+?[0-9\s\-()]{7,20}$/
 
 function formatCommunityExpiredMessage(err: CommunityTokenExpiredError): string {
 	return err.message && err.message !== "Community access session expired"
@@ -200,7 +206,9 @@ export default function TicketedEventPage({ params }: PageProps) {
 	// Checkout & confirmation steps
 	const [step, setStep] = useState<CheckoutStep>("browse")
 	const [buyerName, setBuyerName] = useState("")
-	const [buyerPhone, setBuyerPhone] = useState("")
+	const [phoneCountry, setPhoneCountry] = useState<Country>(DEFAULT_COUNTRY)
+	const [phoneNationalNumber, setPhoneNationalNumber] = useState("")
+	const [pendingEmailInput, setPendingEmailInput] = useState("")
 	const [formError, setFormError] = useState<string | null>(null)
 	const [couponInput, setCouponInput] = useState("")
 	const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null)
@@ -281,7 +289,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 	}, [])
 
 	const ensureAttendeeRegistered = useCallback(
-		async (email: string | null, displayName: string | null) => {
+		async (email: string | null, displayName: string | null, phone?: string | null) => {
 			let exists = true
 			try {
 				await getAuthMe()
@@ -300,7 +308,8 @@ export default function TicketedEventPage({ params }: PageProps) {
 				await registerAttendee({
 					firstName,
 					lastName,
-					email: email ?? "",
+					...(email ? { email } : {}),
+					...(phone ? { phone } : {}),
 				})
 			}
 
@@ -475,7 +484,12 @@ export default function TicketedEventPage({ params }: PageProps) {
 		getRedirectResult(auth)
 			.then(async (result) => {
 				if (!result?.user) return
-				const exists = await ensureAttendeeRegistered(result.user.email, result.user.displayName)
+				writeLastAuthMethod("google", result.user.email)
+				const exists = await ensureAttendeeRegistered(
+					result.user.email,
+					result.user.displayName,
+					result.user.phoneNumber,
+				)
 				toast.success(exists ? "Signed in" : "Account created & signed in")
 			})
 			.catch((err) => {
@@ -548,17 +562,62 @@ export default function TicketedEventPage({ params }: PageProps) {
 		return () => window.clearTimeout(timer)
 	}, [ticketsData?.expiresAt, handleSessionExpired])
 
-	// Pre-fill buyer name & phone from signed-in profile
+	const emailVerified = Boolean(user?.emailVerified && (user?.email || profile?.email))
+	const verifiedPhone = useMemo(
+		() => user?.phoneNumber || (profile?.phoneVerified ? profile.phone : null) || null,
+		[user?.phoneNumber, profile?.phoneVerified, profile?.phone],
+	)
+	const phoneVerified = Boolean(verifiedPhone)
+	const buyerPhone = useMemo(
+		() => formatE164Phone(phoneCountry.dialCode, phoneNationalNumber),
+		[phoneCountry.dialCode, phoneNationalNumber],
+	)
+
+	// Reset & pre-fill buyer contact fields from the signed-in account across sessions/events
 	useEffect(() => {
-		const profileName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim()
-		const defaultName = profileName || user?.displayName || ""
+		if (!user) {
+			setBuyerName("")
+			setPhoneCountry(DEFAULT_COUNTRY)
+			setPhoneNationalNumber("")
+			setPendingEmailInput("")
+			return
+		}
+
+		const rawProfileName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim()
+		const cleanProfileName = rawProfileName === "Meetday User" ? "" : rawProfileName
+		const defaultName = cleanProfileName || user.displayName || ""
 		if (defaultName && !buyerName) {
 			setBuyerName(defaultName)
 		}
-		if (profile?.phone && !buyerPhone) {
-			setBuyerPhone(profile.phone)
+
+		if (verifiedPhone) {
+			const parsed = parseE164Phone(verifiedPhone)
+			if (
+				phoneCountry.dialCode !== parsed.country.dialCode ||
+				phoneNationalNumber !== parsed.nationalNumber
+			) {
+				setPhoneCountry(parsed.country)
+				setPhoneNationalNumber(parsed.nationalNumber)
+			}
+		} else if (profile?.phone && !phoneNationalNumber) {
+			const parsed = parseE164Phone(profile.phone)
+			setPhoneCountry(parsed.country)
+			setPhoneNationalNumber(parsed.nationalNumber)
 		}
-	}, [profile, user, buyerName, buyerPhone])
+
+		if (!emailVerified && profile?.email && !pendingEmailInput) {
+			setPendingEmailInput(profile.email)
+		}
+	}, [
+		user,
+		profile,
+		buyerName,
+		verifiedPhone,
+		phoneCountry.dialCode,
+		phoneNationalNumber,
+		emailVerified,
+		pendingEmailInput,
+	])
 
 	// Proceed into checkout when returning from sign-in with pending intent
 	useEffect(() => {
@@ -653,7 +712,8 @@ export default function TicketedEventPage({ params }: PageProps) {
 				throw popupErr
 			}
 
-			const exists = await ensureAttendeeRegistered(email, displayName)
+			writeLastAuthMethod("google", email)
+			const exists = await ensureAttendeeRegistered(email, displayName, auth.currentUser?.phoneNumber)
 			setAuthModalOpen(false)
 			toast.success(exists ? "Signed in" : "Account created & signed in")
 		} catch (err) {
@@ -666,6 +726,16 @@ export default function TicketedEventPage({ params }: PageProps) {
 		} finally {
 			setGoogleLoading(false)
 		}
+	}
+
+	async function handleAttendeePhoneAuthenticated(signedInUser: FirebaseUser) {
+		const exists = await ensureAttendeeRegistered(
+			signedInUser.email,
+			signedInUser.displayName,
+			signedInUser.phoneNumber,
+		)
+		setAuthModalOpen(false)
+		toast.success(exists ? "Signed in" : "Account created & signed in")
 	}
 
 	const selectedItems = useMemo(() => {
@@ -794,7 +864,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 			}
 			try {
 				if (!useAttendeeProfileStore.getState().profile) {
-					await ensureAttendeeRegistered(user.email, user.displayName)
+					await ensureAttendeeRegistered(user.email, user.displayName, user.phoneNumber)
 				}
 				const result = await fetchTicketedOrderQuote({
 					eventId: ticketsData.eventId,
@@ -1177,24 +1247,27 @@ export default function TicketedEventPage({ params }: PageProps) {
 		}
 	}, [step, confirmingOrder, confirmPollTrigger, loadConfirmedTickets])
 
-	const buyerEmail = profile?.email ?? user?.email ?? ""
+	const buyerEmail =
+		(user?.emailVerified ? user.email : null) ??
+		(profile?.emailVerified ? profile.email : null) ??
+		pendingEmailInput
 
 	async function handlePaySubmit(e: React.FormEvent) {
 		e.preventDefault()
 		if (!ticketsData || !accessToken || !user || !event) return
 
 		const trimmedName = buyerName.trim()
-		const trimmedPhone = buyerPhone.trim()
+		const trimmedPhone = (verifiedPhone ?? buyerPhone).trim()
 		if (!trimmedName) {
 			setFormError("Please enter your full name.")
 			return
 		}
-		if (!PHONE_REGEX.test(trimmedPhone)) {
-			setFormError("Please enter a valid phone number.")
+		if (!emailVerified || !buyerEmail) {
+			setFormError("Please verify your email address via OTP before purchasing.")
 			return
 		}
-		if (!buyerEmail) {
-			setFormError("Your signed-in account has no email address.")
+		if (!phoneVerified || !trimmedPhone || !isValidPhoneInput(phoneCountry.dialCode, phoneNationalNumber)) {
+			setFormError("Please verify your phone number via OTP before purchasing.")
 			return
 		}
 		if (payInFlightRef.current) return
@@ -1239,6 +1312,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 				releasedOrderIdsRef.current.add(order.id)
 				pendingOrderRef.current = null
 				await confirmFreeOrder(order.id)
+				void useAttendeeProfileStore.getState().fetchProfile()
 				writeStoredQuantities(slug, {})
 				setPendingOrder(null)
 				payInFlightRef.current = false
@@ -1265,6 +1339,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 				},
 				readonly: {
 					email: Boolean(prefill?.email || buyerEmail),
+					contact: Boolean(prefill?.contact || trimmedPhone),
 				},
 				retry: {
 					enabled: false,
@@ -1283,6 +1358,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 							razorpaySignature: response.razorpay_signature,
 							internalOrderId: order.id,
 						})
+						void useAttendeeProfileStore.getState().fetchProfile()
 						writeStoredQuantities(slug, {})
 						setPendingOrder(null)
 						await loadConfirmedTickets(order, true)
@@ -1457,10 +1533,12 @@ export default function TicketedEventPage({ params }: PageProps) {
 		notFound()
 	}
 
+	const rawTopBarName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim()
 	const userLabel =
-		[profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim() ||
+		(rawTopBarName === "Meetday User" ? "" : rawTopBarName) ||
 		user?.displayName ||
 		user?.email ||
+		user?.phoneNumber ||
 		null
 
 	const flowVisualStep: FlowVisualStep =
@@ -1479,7 +1557,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 			<TicketedTopBar
 				flowStep={flowVisualStep}
 				authLoading={authLoading}
-				userEmail={user?.email ?? null}
+				userEmail={user?.email ?? user?.phoneNumber ?? null}
 				userDisplayName={userLabel}
 				onOpenAuthModal={() => setAuthModalOpen(true)}
 				onSignOut={() => void signOut()}
@@ -1654,8 +1732,11 @@ export default function TicketedEventPage({ params }: PageProps) {
 									verifiedCommunityCode={verifiedCommunityCode}
 									selectedItems={selectedItems}
 									buyerEmail={buyerEmail}
+									emailVerified={emailVerified}
 									buyerName={buyerName}
-									buyerPhone={buyerPhone}
+									phoneCountry={phoneCountry}
+									phoneNationalNumber={phoneNationalNumber}
+									phoneVerified={phoneVerified}
 									couponInput={couponInput}
 									appliedCoupon={appliedCoupon}
 									couponLoading={couponLoading}
@@ -1668,15 +1749,28 @@ export default function TicketedEventPage({ params }: PageProps) {
 									pendingOrder={pendingOrder}
 									submitting={submitting}
 									onBackToBrowse={() => void handleBackToBrowse()}
+									onBuyerEmailChange={(val) => {
+										setPendingEmailInput(val)
+										if (formError) setFormError(null)
+									}}
 									onBuyerNameChange={(val) => {
 										setBuyerName(val)
 										if (formError) setFormError(null)
 										if (pendingOrder) void releasePendingIfAny()
 									}}
-									onBuyerPhoneChange={(val) => {
-										setBuyerPhone(val)
+									onPhoneCountryChange={(c) => {
+										setPhoneCountry(c)
 										if (formError) setFormError(null)
 										if (pendingOrder) void releasePendingIfAny()
+									}}
+									onPhoneNumberChange={(digits) => {
+										setPhoneNationalNumber(digits)
+										if (formError) setFormError(null)
+										if (pendingOrder) void releasePendingIfAny()
+									}}
+									onContactVerified={async () => {
+										setFormError(null)
+										await useAttendeeProfileStore.getState().fetchProfile()
 									}}
 									onCouponInputChange={(val) => {
 										setCouponInput(val)
@@ -1702,6 +1796,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 				loading={googleLoading}
 				onClose={() => setAuthModalOpen(false)}
 				onGoogleSignIn={() => void handleAttendeeGoogleSignIn()}
+				onPhoneAuthenticated={handleAttendeePhoneAuthenticated}
 			/>
 		</div>
 	)

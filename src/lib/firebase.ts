@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from "firebase/app"
-import { getAuth } from "firebase/auth"
+import { browserLocalPersistence, getAuth, setPersistence } from "firebase/auth"
 
 const firebaseConfig = {
 	apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -13,8 +13,16 @@ const firebaseConfig = {
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig)
 export const auth = getAuth(app)
 
-if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-	console.log("Firebase: Disabling app verification for testing on localhost.");
-	auth.settings.appVerificationDisabledForTesting = true
+if (typeof window !== "undefined") {
+	// Persist sign-in across tab closes and browser restarts until explicit sign-out
+	void setPersistence(auth, browserLocalPersistence).catch(() => undefined)
+
+	if (
+		(window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
+		process.env.NEXT_PUBLIC_FIREBASE_TEST_PHONE_MODE === "true"
+	) {
+		console.log("Firebase: Disabling app verification for test phone numbers on localhost.")
+		auth.settings.appVerificationDisabledForTesting = true
+	}
 }
 

@@ -38,12 +38,45 @@ export type AuthMeData = {
 	hasSpaceAccess: boolean
 	adminRole: string | null
 	attendeeProfile: unknown | null
+	emailVerified?: boolean
+	phoneVerified?: boolean
+	authProvider?: string | null
 	createdAt: string
 	updatedAt: string
 }
 
 export async function getAuthMe(): Promise<AuthMeData> {
 	const { data } = await apiClient.get<{ success: boolean; data: AuthMeData }>("/auth/me")
+	return data.data
+}
+
+export async function syncVerifiedPhone(): Promise<{ phone: string; phoneVerified: boolean }> {
+	const { data } = await apiClient.post<{
+		success: boolean
+		data: { phone: string; phoneVerified: boolean }
+	}>("/auth/sync-phone")
+	return data.data
+}
+
+export async function sendEmailVerificationOtp(
+	email: string,
+): Promise<{ message: string; expiresInSeconds: number; cooldownSeconds: number }> {
+	const { data } = await apiClient.post<{
+		success: boolean
+		data: { message: string; expiresInSeconds: number; cooldownSeconds: number }
+	}>("/auth/email-otp/send", { email })
+	return data.data
+}
+
+export async function verifyEmailVerificationOtp(payload: {
+	email: string
+	otp: string
+	fullName?: string
+}): Promise<{ verified: boolean; email: string }> {
+	const { data } = await apiClient.post<{
+		success: boolean
+		data: { verified: boolean; email: string }
+	}>("/auth/email-otp/verify", payload)
 	return data.data
 }
 
@@ -419,7 +452,7 @@ export type AttendeeSocialStyle = "SOLO_EXPLORER" | "OPEN_TO_MEETING" | "BRINGIN
 export type AttendeeRegisterPayload = {
 	firstName: string
 	lastName: string
-	email: string
+	email?: string
 	phone?: string
 	vibeType?: AttendeeVibeType
 	socialStyle?: AttendeeSocialStyle

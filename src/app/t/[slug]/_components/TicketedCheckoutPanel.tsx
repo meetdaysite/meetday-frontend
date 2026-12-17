@@ -1,11 +1,23 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Image from "next/image"
+import { toast } from "sonner"
+import { OtpInput } from "@/components/auth/OtpInput"
 import { Icon } from "@/components/ui/Icon"
 import CheckCircleSvg from "@/icons/filled/check-circle.svg"
 import DangerTriangleSvg from "@/icons/outlined/danger-triangle.svg"
 import TicketSaleSvg from "@/icons/filled/ticket-sale.svg"
 import TicketSvg from "@/icons/filled/ticket.svg"
+import {
+	sendEmailVerificationOtp,
+	verifyEmailVerificationOtp,
+	syncVerifiedPhone,
+} from "@/lib/api"
+import { formatE164Phone, isValidPhoneInput, type Country } from "@/lib/countries"
+import { getApiErrorMessage } from "@/lib/errors"
+import { auth } from "@/lib/firebase"
+import { useAuthStore } from "@/store/authStore"
 import type {
 	CreatedTicketedOrder,
 	TicketedEventTicketsResponse,
@@ -14,6 +26,7 @@ import type {
 } from "@/lib/ticketedEventsApi"
 import { formatInr } from "./ticketedFormatters"
 import { CouponDiscountSummaryRow } from "./TicketedOrderSummaryRail"
+import { TicketedPhoneInput } from "./TicketedPhoneInput"
 import {
 	PORTAL_BTN_WHITE,
 	PORTAL_BTN_YELLOW,
@@ -31,8 +44,11 @@ interface TicketedCheckoutPanelProps {
 	verifiedCommunityCode: string
 	selectedItems: SelectedItem[]
 	buyerEmail: string
+	emailVerified: boolean
 	buyerName: string
-	buyerPhone: string
+	phoneCountry: Country
+	phoneNationalNumber: string
+	phoneVerified: boolean
 	couponInput: string
 	appliedCoupon: string | null
 	couponLoading: boolean
@@ -45,8 +61,11 @@ interface TicketedCheckoutPanelProps {
 	pendingOrder: CreatedTicketedOrder | null
 	submitting: boolean
 	onBackToBrowse: () => void
+	onBuyerEmailChange: (value: string) => void
 	onBuyerNameChange: (value: string) => void
-	onBuyerPhoneChange: (value: string) => void
+	onPhoneCountryChange: (country: Country) => void
+	onPhoneNumberChange: (digits: string) => void
+	onContactVerified: () => Promise<void>
 	onCouponInputChange: (value: string) => void
 	onApplyCoupon: (e: React.FormEvent) => void
 	onSelectCoupon: (code: string) => void
@@ -60,8 +79,11 @@ export function TicketedCheckoutPanel({
 	verifiedCommunityCode,
 	selectedItems,
 	buyerEmail,
+	emailVerified,
 	buyerName,
-	buyerPhone,
+	phoneCountry,
+	phoneNationalNumber,
+	phoneVerified,
 	couponInput,
 	appliedCoupon,
 	couponLoading,
@@ -74,8 +96,11 @@ export function TicketedCheckoutPanel({
 	pendingOrder,
 	submitting,
 	onBackToBrowse,
+	onBuyerEmailChange,
 	onBuyerNameChange,
-	onBuyerPhoneChange,
+	onPhoneCountryChange,
+	onPhoneNumberChange,
+	onContactVerified,
 	onCouponInputChange,
 	onApplyCoupon,
 	onSelectCoupon,
@@ -83,6 +108,147 @@ export function TicketedCheckoutPanel({
 	onRetryQuote,
 	onPaySubmit,
 }: TicketedCheckoutPanelProps) {
+	const linkFirebasePhoneOtp = useAuthStore((s) => s.linkFirebasePhoneOtp)
+	const confirmFirebasePhoneOtp = useAuthStore((s) => s.confirmFirebasePhoneOtp)
+	const clearFirebasePhoneOtp = useAuthStore((s) => s.clearFirebasePhoneOtp)
+
+	const [phoneSending, setPhoneSending] = useState(false)
+	const [phoneOtpSentTo, setPhoneOtpSentTo] = useState<string | null>(null)
+	const [phoneOtp, setPhoneOtp] = useState("")
+	const [phoneConfirming, setPhoneConfirming] = useState(false)
+	const [phoneVerifyError, setPhoneVerifyError] = useState<string | null>(null)
+	const [phoneResendWait, setPhoneResendWait] = useState(0)
+
+	const [emailSending, setEmailSending] = useState(false)
+	const [emailOtpSentTo, setEmailOtpSentTo] = useState<string | null>(null)
+	const [emailOtp, setEmailOtp] = useState("")
+	const [emailConfirming, setEmailConfirming] = useState(false)
+	const [emailVerifyError, setEmailVerifyError] = useState<string | null>(null)
+	const [emailResendWait, setEmailResendWait] = useState(0)
+
+	useEffect(() => {
+		if (phoneResendWait <= 0) return
+		const t = window.setInterval(() => setPhoneResendWait((v) => (v <= 1 ? 0 : v - 1)), 1000)
+		return () => window.clearInterval(t)
+	}, [phoneResendWait])
+
+	useEffect(() => {
+		if (emailResendWait <= 0) return
+		const t = window.setInterval(() => setEmailResendWait((v) => (v <= 1 ? 0 : v - 1)), 1000)
+		return () => window.clearInterval(t)
+	}, [emailResendWait])
+
+	useEffect(() => {
+		if (phoneVerified) {
+			setPhoneOtpSentTo(null)
+			setPhoneOtp("")
+			setPhoneVerifyError(null)
+			clearFirebasePhoneOtp()
+		}
+	}, [phoneVerified, clearFirebasePhoneOtp])
+
+	useEffect(() => {
+		if (emailVerified) {
+			setEmailOtpSentTo(null)
+			setEmailOtp("")
+			setEmailVerifyError(null)
+		}
+	}, [emailVerified])
+
+	async function handleSendPhoneVerifyOtp() {
+		setPhoneVerifyError(null)
+		if (!isValidPhoneInput(phoneCountry.dialCode, phoneNationalNumber)) {
+			setPhoneVerifyError(
+				phoneCountry.dialCode === "+91"
+					? "Enter a valid 10-digit Indian mobile number."
+					: "Enter a valid phone number for the selected country.",
+			)
+			return
+		}
+		const e164 = formatE164Phone(phoneCountry.dialCode, phoneNationalNumber)
+		setPhoneSending(true)
+		try {
+			await linkFirebasePhoneOtp(e164, "ticketed-checkout-recaptcha")
+			setPhoneOtpSentTo(e164)
+			setPhoneOtp("")
+			setPhoneResendWait(45)
+			toast.info(`Verification OTP sent to ${e164}`)
+		} catch (err) {
+			setPhoneVerifyError(err instanceof Error ? err.message : "Could not send phone OTP.")
+		} finally {
+			setPhoneSending(false)
+		}
+	}
+
+	async function handleConfirmPhoneVerifyOtp() {
+		if (phoneOtp.length !== 6) {
+			setPhoneVerifyError("Enter the 6-digit OTP sent to your phone.")
+			return
+		}
+		setPhoneVerifyError(null)
+		setPhoneConfirming(true)
+		try {
+			await confirmFirebasePhoneOtp(phoneOtp)
+			await syncVerifiedPhone()
+			await onContactVerified()
+			toast.success("Phone number verified & linked!")
+		} catch (err) {
+			setPhoneVerifyError(getApiErrorMessage(err))
+		} finally {
+			setPhoneConfirming(false)
+		}
+	}
+
+	async function handleSendEmailVerifyOtp() {
+		setEmailVerifyError(null)
+		const normalized = buyerEmail.trim().toLowerCase()
+		if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+			setEmailVerifyError("Enter a valid email address first.")
+			return
+		}
+		setEmailSending(true)
+		try {
+			const res = await sendEmailVerificationOtp(normalized)
+			setEmailOtpSentTo(normalized)
+			setEmailOtp("")
+			setEmailResendWait(res.cooldownSeconds ?? 45)
+			toast.info(`Verification code emailed to ${normalized}`)
+		} catch (err) {
+			setEmailVerifyError(getApiErrorMessage(err))
+		} finally {
+			setEmailSending(false)
+		}
+	}
+
+	async function handleConfirmEmailVerifyOtp() {
+		if (!emailOtpSentTo) return
+		if (emailOtp.length !== 6) {
+			setEmailVerifyError("Enter the 6-digit code sent to your email.")
+			return
+		}
+		setEmailVerifyError(null)
+		setEmailConfirming(true)
+		try {
+			await verifyEmailVerificationOtp({
+				email: emailOtpSentTo,
+				otp: emailOtp,
+				fullName: buyerName.trim() || undefined,
+			})
+			if (auth.currentUser) {
+				await auth.currentUser.reload()
+				await auth.currentUser.getIdToken(true)
+				useAuthStore.getState().setUser(auth.currentUser)
+			}
+			await onContactVerified()
+			toast.success("Email address verified & linked!")
+		} catch (err) {
+			setEmailVerifyError(getApiErrorMessage(err))
+		} finally {
+			setEmailConfirming(false)
+		}
+	}
+
+	const contactsVerified = emailVerified && phoneVerified
 	const totalTickets = selectedItems.reduce((sum, i) => sum + i.quantity, 0)
 	const cartSubtotal =
 		quote?.subtotal ??
@@ -90,15 +256,21 @@ export function TicketedCheckoutPanel({
 
 	const ctaLabel = submitting
 		? "Processing…"
-		: !quote
-			? quoteError
-				? "Unable to Compute Total"
-				: "Calculating…"
-			: quote.totalAmount === 0
-				? "Confirm Free Tickets"
-				: pendingOrder
-					? `Retry Payment · ${formatInr(quote.totalAmount)}`
-					: `Pay ${formatInr(quote.totalAmount)}`
+		: !contactsVerified
+			? !emailVerified && !phoneVerified
+				? "Verify Email & Phone to Pay"
+				: !phoneVerified
+					? "Verify Phone to Pay"
+					: "Verify Email to Pay"
+			: !quote
+				? quoteError
+					? "Unable to Compute Total"
+					: "Calculating…"
+				: quote.totalAmount === 0
+					? "Confirm Free Tickets"
+					: pendingOrder
+						? `Retry Payment · ${formatInr(quote.totalAmount)}`
+						: `Pay ${formatInr(quote.totalAmount)}`
 
 	const renderSummaryBreakdown = () => (
 		<div className={`${PORTAL_CARD} p-4 sm:p-7 flex flex-col gap-5`}>
@@ -215,11 +387,11 @@ export function TicketedCheckoutPanel({
 					<button
 						type="submit"
 						form="ticketed-checkout-form"
-						disabled={submitting || quoteLoading || !quote}
+						disabled={submitting || quoteLoading || !quote || !contactsVerified}
 						className={`w-full h-13 px-6 ${PORTAL_BTN_YELLOW}`}
 					>
 						<span>{ctaLabel}</span>
-						{!submitting && quote && <span className="text-base font-bold">➔</span>}
+						{!submitting && quote && contactsVerified && <span className="text-base font-bold">➔</span>}
 					</button>
 				</div>
 
@@ -256,17 +428,115 @@ export function TicketedCheckoutPanel({
 							</button>
 						</div>
 
+					<div id="ticketed-checkout-recaptcha" />
 					<div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
 						<div className="space-y-1.5">
 							<div className="flex items-center justify-between gap-2">
-								<label className="text-xs font-black uppercase tracking-wider text-black">
-									Verified Email
+								<label
+									htmlFor="buyer-email-input"
+									className="text-xs font-black uppercase tracking-wider text-black"
+								>
+									{emailVerified ? "Verified Email" : "Email Address *"}
 								</label>
-								<span className="px-2 py-0.5 rounded-full bg-[#16A34A] border border-black text-[9px] font-black uppercase tracking-wider text-white">
-									Verified
-								</span>
+								{emailVerified ? (
+									<span className="px-2 py-0.5 rounded-full bg-[#16A34A] border border-black text-[9px] font-black uppercase tracking-wider text-white">
+										Verified
+									</span>
+								) : (
+									<span className="px-2 py-0.5 rounded-full bg-[#FFC940] border border-black text-[9px] font-black uppercase tracking-wider text-black">
+										OTP Required
+									</span>
+								)}
 							</div>
-							<input type="email" readOnly disabled value={buyerEmail} className={PORTAL_INPUT} />
+							{emailVerified ? (
+								<input
+									id="buyer-email-input"
+									type="email"
+									readOnly
+									disabled
+									value={buyerEmail}
+									className={PORTAL_INPUT}
+								/>
+							) : (
+								<div className="flex flex-col sm:flex-row gap-2">
+									<input
+										id="buyer-email-input"
+										type="email"
+										autoComplete="email"
+										required
+										disabled={submitting || emailSending || emailConfirming || Boolean(emailOtpSentTo)}
+										value={buyerEmail}
+										onChange={(e) => {
+											onBuyerEmailChange(e.target.value)
+											if (emailVerifyError) setEmailVerifyError(null)
+										}}
+										placeholder="you@example.com"
+										className={`${PORTAL_INPUT} flex-1 min-w-0`}
+									/>
+									{!emailOtpSentTo && (
+										<button
+											type="button"
+											disabled={submitting || emailSending || !buyerEmail.trim()}
+											onClick={() => void handleSendEmailVerifyOtp()}
+											className={`h-11 px-4 shrink-0 ${PORTAL_BTN_YELLOW}`}
+										>
+											{emailSending ? "Sending…" : "Verify"}
+										</button>
+									)}
+								</div>
+							)}
+
+							{!emailVerified && emailOtpSentTo && (
+								<div className="mt-2 rounded-2xl border-[2px] border-black bg-amber-50 p-3.5 space-y-2.5 animate-pop-in">
+									<p className="text-[11px] font-bold text-black/75">
+										Enter 6-digit OTP sent to{" "}
+										<span className="font-mono font-black text-black">{emailOtpSentTo}</span>
+									</p>
+									<OtpInput
+										value={emailOtp}
+										onChange={(val) => {
+											setEmailOtp(val)
+											if (emailVerifyError) setEmailVerifyError(null)
+										}}
+									/>
+									<div className="flex flex-wrap items-center gap-2">
+										<button
+											type="button"
+											disabled={emailConfirming || emailOtp.length !== 6}
+											onClick={() => void handleConfirmEmailVerifyOtp()}
+											className={`h-9 px-4 text-xs ${PORTAL_BTN_YELLOW}`}
+										>
+											{emailConfirming ? "Verifying…" : "Confirm Email"}
+										</button>
+										<button
+											type="button"
+											disabled={emailConfirming || emailSending || emailResendWait > 0}
+											onClick={() => void handleSendEmailVerifyOtp()}
+											className={`h-9 px-3 text-[11px] ${PORTAL_BTN_WHITE}`}
+										>
+											{emailResendWait > 0 ? `Resend ${emailResendWait}s` : "Resend"}
+										</button>
+										<button
+											type="button"
+											disabled={emailConfirming || emailSending}
+											onClick={() => {
+												setEmailOtpSentTo(null)
+												setEmailOtp("")
+												setEmailVerifyError(null)
+											}}
+											className="text-[11px] font-bold text-black/60 hover:text-black underline cursor-pointer"
+										>
+											Change
+										</button>
+									</div>
+								</div>
+							)}
+
+							{!emailVerified && emailVerifyError && (
+								<div className="rounded-xl bg-red-50 border-[2px] border-black px-3 py-2 text-xs font-black text-[#EE2C2C] animate-pop-in">
+									{emailVerifyError}
+								</div>
+							)}
 						</div>
 
 						<div className="space-y-1.5">
@@ -306,25 +576,106 @@ export function TicketedCheckoutPanel({
 						</div>
 
 						<div className="space-y-1.5">
-							<label
-								htmlFor="buyer-phone-input"
-								className="block text-xs font-black uppercase tracking-wider text-black"
-							>
-								Phone Number *
-							</label>
-							<input
-								id="buyer-phone-input"
-								type="tel"
-								inputMode="tel"
-								autoComplete="tel"
-								enterKeyHint="done"
-								required
-								disabled={submitting}
-								value={buyerPhone}
-								onChange={(e) => onBuyerPhoneChange(e.target.value)}
-								placeholder="+91 98765 43210"
-								className={PORTAL_INPUT}
-							/>
+							<div className="flex items-center justify-between gap-2">
+								<label
+									htmlFor="buyer-phone-input"
+									className="text-xs font-black uppercase tracking-wider text-black"
+								>
+									{phoneVerified ? "Verified Phone" : "Phone Number *"}
+								</label>
+								{phoneVerified ? (
+									<span className="px-2 py-0.5 rounded-full bg-[#16A34A] border border-black text-[9px] font-black uppercase tracking-wider text-white">
+										Verified
+									</span>
+								) : (
+									<span className="px-2 py-0.5 rounded-full bg-[#FFC940] border border-black text-[9px] font-black uppercase tracking-wider text-black">
+										OTP Required
+									</span>
+								)}
+							</div>
+
+							<div className="flex flex-col sm:flex-row gap-2">
+								<div className="flex-1 min-w-0">
+									<TicketedPhoneInput
+										id="buyer-phone-input"
+										country={phoneCountry}
+										nationalNumber={phoneNationalNumber}
+										verified={phoneVerified}
+										disabled={phoneVerified || submitting || phoneSending || phoneConfirming || Boolean(phoneOtpSentTo)}
+										onCountryChange={(c) => {
+											onPhoneCountryChange(c)
+											if (phoneVerifyError) setPhoneVerifyError(null)
+										}}
+										onNumberChange={(digits) => {
+											onPhoneNumberChange(digits)
+											if (phoneVerifyError) setPhoneVerifyError(null)
+										}}
+									/>
+								</div>
+								{!phoneVerified && !phoneOtpSentTo && (
+									<button
+										type="button"
+										disabled={submitting || phoneSending || !phoneNationalNumber}
+										onClick={() => void handleSendPhoneVerifyOtp()}
+										className={`h-11 px-4 shrink-0 ${PORTAL_BTN_YELLOW}`}
+									>
+										{phoneSending ? "Sending…" : "Verify"}
+									</button>
+								)}
+							</div>
+
+							{!phoneVerified && phoneOtpSentTo && (
+								<div className="mt-2 rounded-2xl border-[2px] border-black bg-amber-50 p-3.5 space-y-2.5 animate-pop-in">
+									<p className="text-[11px] font-bold text-black/75">
+										Enter 6-digit OTP sent to{" "}
+										<span className="font-mono font-black text-black">{phoneOtpSentTo}</span>
+									</p>
+									<OtpInput
+										value={phoneOtp}
+										onChange={(val) => {
+											setPhoneOtp(val)
+											if (phoneVerifyError) setPhoneVerifyError(null)
+										}}
+									/>
+									<div className="flex flex-wrap items-center gap-2">
+										<button
+											type="button"
+											disabled={phoneConfirming || phoneOtp.length !== 6}
+											onClick={() => void handleConfirmPhoneVerifyOtp()}
+											className={`h-9 px-4 text-xs ${PORTAL_BTN_YELLOW}`}
+										>
+											{phoneConfirming ? "Verifying…" : "Confirm Phone"}
+										</button>
+										<button
+											type="button"
+											disabled={phoneConfirming || phoneSending || phoneResendWait > 0}
+											onClick={() => void handleSendPhoneVerifyOtp()}
+											className={`h-9 px-3 text-[11px] ${PORTAL_BTN_WHITE}`}
+										>
+											{phoneResendWait > 0 ? `Resend ${phoneResendWait}s` : "Resend"}
+										</button>
+										<button
+											type="button"
+											disabled={phoneConfirming || phoneSending}
+											onClick={() => {
+												clearFirebasePhoneOtp()
+												setPhoneOtpSentTo(null)
+												setPhoneOtp("")
+												setPhoneVerifyError(null)
+											}}
+											className="text-[11px] font-bold text-black/60 hover:text-black underline cursor-pointer"
+										>
+											Change
+										</button>
+									</div>
+								</div>
+							)}
+
+							{!phoneVerified && phoneVerifyError && (
+								<div className="rounded-xl bg-red-50 border-[2px] border-black px-3 py-2 text-xs font-black text-[#EE2C2C] animate-pop-in">
+									{phoneVerifyError}
+								</div>
+							)}
 						</div>
 					</div>
 
@@ -495,11 +846,11 @@ export function TicketedCheckoutPanel({
 					<button
 						type="submit"
 						form="ticketed-checkout-form"
-						disabled={submitting || quoteLoading || !quote}
+						disabled={submitting || quoteLoading || !quote || !contactsVerified}
 						className={`w-full h-13 px-6 ${PORTAL_BTN_YELLOW}`}
 					>
 						<span>{ctaLabel}</span>
-						{!submitting && quote && <span className="text-base font-bold">➔</span>}
+						{!submitting && quote && contactsVerified && <span className="text-base font-bold">➔</span>}
 					</button>
 				</div>
 			</div>

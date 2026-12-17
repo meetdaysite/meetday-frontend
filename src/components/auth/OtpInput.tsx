@@ -37,7 +37,7 @@ export function OtpInput({ length = 6, value, onChange }: OtpInputProps) {
 	}
 
 	return (
-		<div className="flex gap-2.5">
+		<div className="flex gap-1.5 sm:gap-2.5">
 			{digits.map((digit, i) => (
 				<input
 					key={i}
@@ -52,7 +52,7 @@ export function OtpInput({ length = 6, value, onChange }: OtpInputProps) {
 					onKeyDown={e => handleKeyDown(i, e)}
 					onPaste={handlePaste}
 					className={clsx(
-						"w-12 h-12 border-[2.5px] rounded-xl text-center text-xl font-bold transition-all duration-150 outline-none",
+						"flex-1 min-w-0 max-w-12 h-11 sm:h-12 border-[2.5px] rounded-xl text-center text-lg sm:text-xl font-bold transition-all duration-150 outline-none",
 						digit ? "border-black bg-white" : "border-black/10 bg-[#FFFDF9] focus:border-black",
 					)}
 					aria-label={`OTP digit ${i + 1}`}
