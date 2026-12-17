@@ -27,6 +27,7 @@ import { PORTAL_BTN_WHITE, PORTAL_BTN_YELLOW, PORTAL_CARD } from "./ticketedPort
 interface TicketedAuthModalProps {
 	open: boolean
 	loading: boolean
+	externalError?: string | null
 	onClose: () => void
 	onGoogleSignIn: () => void
 	onPhoneAuthenticated: (user: User) => Promise<void>
@@ -35,6 +36,7 @@ interface TicketedAuthModalProps {
 export function TicketedAuthModal({
 	open,
 	loading,
+	externalError = null,
 	onClose,
 	onGoogleSignIn,
 	onPhoneAuthenticated,
@@ -304,6 +306,13 @@ export function TicketedAuthModal({
 						<Icon as={CloseSvg} size="sm" color="primary" />
 					</button>
 				</div>
+
+				{externalError && (
+					<div className="rounded-2xl bg-red-50 border-[2px] border-black px-3.5 py-2.5 flex items-start gap-2 animate-pop-in">
+						<Icon as={DangerTriangleSvg} size="xs" color="brand" className="mt-0.5 shrink-0" />
+						<p className="text-xs font-black text-[#EE2C2C]">{externalError}</p>
+					</div>
+				)}
 
 				{lastAuth?.method === "phone" ? (
 					<>

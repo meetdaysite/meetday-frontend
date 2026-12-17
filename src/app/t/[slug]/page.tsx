@@ -24,7 +24,7 @@ import {
 } from "@/lib/countries"
 import { useAuthStore, writeLastAuthMethod } from "@/store/authStore"
 import { useAttendeeProfileStore } from "@/store/attendeeProfileStore"
-import { getAuthMe, registerAttendee } from "@/lib/api"
+import { bootstrapTicketedBuyer, type TicketedBuyerProfile } from "@/lib/api"
 import {
 	confirmFreeOrder,
 	getFullOrderDetail,
@@ -33,7 +33,7 @@ import {
 	initiatePayment,
 	verifyPayment,
 } from "@/lib/ordersApi"
-import { ApiError, getApiErrorMessage } from "@/lib/errors"
+import { getApiErrorMessage } from "@/lib/errors"
 import {
 	CommunityRateLimitError,
 	CommunityTokenExpiredError,
@@ -244,9 +244,11 @@ export default function TicketedEventPage({ params }: PageProps) {
 	const [submitting, setSubmitting] = useState(false)
 	const [paymentError, setPaymentError] = useState<string | null>(null)
 
-	// Sign-in modal
+	// Sign-in modal & isolated ticketing profile
 	const [authModalOpen, setAuthModalOpen] = useState(false)
+	const [authModalError, setAuthModalError] = useState<string | null>(null)
 	const [googleLoading, setGoogleLoading] = useState(false)
+	const [ticketedProfile, setTicketedProfile] = useState<TicketedBuyerProfile | null>(null)
 	const mainRef = useRef<HTMLElement>(null)
 	const redirectHandledRef = useRef(false)
 	const pendingOrderRef = useRef<CreatedTicketedOrder | null>(null)
@@ -288,36 +290,12 @@ export default function TicketedEventPage({ params }: PageProps) {
 		}
 	}, [])
 
-	const ensureAttendeeRegistered = useCallback(
-		async (email: string | null, displayName: string | null, phone?: string | null) => {
-			let exists = true
-			try {
-				await getAuthMe()
-			} catch (err) {
-				if (err instanceof ApiError && err.statusCode === 404) {
-					exists = false
-				} else {
-					throw err
-				}
-			}
-
-			if (!exists) {
-				const parts = (displayName ?? "").trim().split(/\s+/).filter(Boolean)
-				const firstName = parts[0] || email?.split("@")[0] || "Meetday"
-				const lastName = parts.slice(1).join(" ") || "User"
-				await registerAttendee({
-					firstName,
-					lastName,
-					...(email ? { email } : {}),
-					...(phone ? { phone } : {}),
-				})
-			}
-
-			await useAttendeeProfileStore.getState().fetchProfile()
-			return exists
-		},
-		[],
-	)
+	const ensureTicketedProfile = useCallback(async () => {
+		const tp = await bootstrapTicketedBuyer()
+		setTicketedProfile(tp)
+		void useAttendeeProfileStore.getState().fetchProfile()
+		return tp
+	}, [])
 
 	const handleSessionExpired = useCallback(
 		(notice?: string) => {
@@ -485,17 +463,17 @@ export default function TicketedEventPage({ params }: PageProps) {
 			.then(async (result) => {
 				if (!result?.user) return
 				writeLastAuthMethod("google", result.user.email)
-				const exists = await ensureAttendeeRegistered(
-					result.user.email,
-					result.user.displayName,
-					result.user.phoneNumber,
-				)
-				toast.success(exists ? "Signed in" : "Account created & signed in")
+				await ensureTicketedProfile()
+				toast.success("Signed in")
 			})
-			.catch((err) => {
-				toast.error(getApiErrorMessage(err))
+			.catch(async (err) => {
+				const msg = getApiErrorMessage(err)
+				await useAuthStore.getState().signOut().catch(() => undefined)
+				setTicketedProfile(null)
+				setAuthModalError(msg)
+				setAuthModalOpen(true)
 			})
-	}, [ensureAttendeeRegistered])
+	}, [ensureTicketedProfile])
 
 	// Initial load: summary + restore sessionStorage access/selections
 	useEffect(() => {
@@ -562,18 +540,41 @@ export default function TicketedEventPage({ params }: PageProps) {
 		return () => window.clearTimeout(timer)
 	}, [ticketsData?.expiresAt, handleSessionExpired])
 
-	const emailVerified = Boolean(user?.emailVerified && (user?.email || profile?.email))
-	const verifiedPhone = useMemo(
-		() => user?.phoneNumber || (profile?.phoneVerified ? profile.phone : null) || null,
-		[user?.phoneNumber, profile?.phoneVerified, profile?.phone],
+	const emailVerified = Boolean(
+		ticketedProfile?.emailVerified ?? (user?.emailVerified && user?.email),
 	)
-	const phoneVerified = Boolean(verifiedPhone)
+	const verifiedPhone = useMemo(
+		() => ticketedProfile?.verifiedPhone ?? null,
+		[ticketedProfile?.verifiedPhone],
+	)
+	const phoneVerified = Boolean(ticketedProfile?.phoneVerified && verifiedPhone)
 	const buyerPhone = useMemo(
 		() => formatE164Phone(phoneCountry.dialCode, phoneNationalNumber),
 		[phoneCountry.dialCode, phoneNationalNumber],
 	)
 
-	// Reset & pre-fill buyer contact fields from the signed-in account across sessions/events
+	// Automatically load/bootstrap isolated ticketing profile when signed in (survives tab closes & events)
+	useEffect(() => {
+		if (!user) {
+			setTicketedProfile(null)
+			return
+		}
+		let cancelled = false
+		bootstrapTicketedBuyer()
+			.then((tp) => {
+				if (!cancelled) {
+					setTicketedProfile(tp)
+				}
+			})
+			.catch(() => {
+				/* handled cleanly in sign-in modal or checkout */
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [user])
+
+	// Reset & pre-fill buyer contact fields from TicketedBuyerProfile across sessions/events
 	useEffect(() => {
 		if (!user) {
 			setBuyerName("")
@@ -585,7 +586,8 @@ export default function TicketedEventPage({ params }: PageProps) {
 
 		const rawProfileName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim()
 		const cleanProfileName = rawProfileName === "Meetday User" ? "" : rawProfileName
-		const defaultName = cleanProfileName || user.displayName || ""
+		const defaultName =
+			ticketedProfile?.fullName || cleanProfileName || user.displayName || ""
 		if (defaultName && !buyerName) {
 			setBuyerName(defaultName)
 		}
@@ -599,24 +601,15 @@ export default function TicketedEventPage({ params }: PageProps) {
 				setPhoneCountry(parsed.country)
 				setPhoneNationalNumber(parsed.nationalNumber)
 			}
-		} else if (profile?.phone && !phoneNationalNumber) {
-			const parsed = parseE164Phone(profile.phone)
-			setPhoneCountry(parsed.country)
-			setPhoneNationalNumber(parsed.nationalNumber)
-		}
-
-		if (!emailVerified && profile?.email && !pendingEmailInput) {
-			setPendingEmailInput(profile.email)
 		}
 	}, [
 		user,
 		profile,
+		ticketedProfile,
 		buyerName,
 		verifiedPhone,
 		phoneCountry.dialCode,
 		phoneNationalNumber,
-		emailVerified,
-		pendingEmailInput,
 	])
 
 	// Proceed into checkout when returning from sign-in with pending intent
@@ -694,15 +687,14 @@ export default function TicketedEventPage({ params }: PageProps) {
 
 	async function handleAttendeeGoogleSignIn() {
 		setGoogleLoading(true)
+		setAuthModalError(null)
 		try {
 			const provider = new GoogleAuthProvider()
 			provider.setCustomParameters({ prompt: "select_account" })
 			let email: string | null = null
-			let displayName: string | null = null
 			try {
 				const credential = await signInWithPopup(auth, provider)
 				email = credential.user.email
-				displayName = credential.user.displayName
 			} catch (popupErr) {
 				const code = (popupErr as { code?: string } | null)?.code
 				if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-browser") {
@@ -712,30 +704,42 @@ export default function TicketedEventPage({ params }: PageProps) {
 				throw popupErr
 			}
 
+			try {
+				await ensureTicketedProfile()
+			} catch (bootErr) {
+				await useAuthStore.getState().signOut().catch(() => undefined)
+				setTicketedProfile(null)
+				setAuthModalError(getApiErrorMessage(bootErr))
+				return
+			}
 			writeLastAuthMethod("google", email)
-			const exists = await ensureAttendeeRegistered(email, displayName, auth.currentUser?.phoneNumber)
 			setAuthModalOpen(false)
-			toast.success(exists ? "Signed in" : "Account created & signed in")
+			toast.success("Signed in")
 		} catch (err) {
 			const code = (err as { code?: string } | null)?.code
 			if (code === "auth/popup-closed-by-user") {
 				toast.info("Sign-in cancelled.")
 			} else {
-				toast.error(getApiErrorMessage(err))
+				const msg = getApiErrorMessage(err)
+				setAuthModalError(msg)
+				toast.error(msg)
 			}
 		} finally {
 			setGoogleLoading(false)
 		}
 	}
 
-	async function handleAttendeePhoneAuthenticated(signedInUser: FirebaseUser) {
-		const exists = await ensureAttendeeRegistered(
-			signedInUser.email,
-			signedInUser.displayName,
-			signedInUser.phoneNumber,
-		)
-		setAuthModalOpen(false)
-		toast.success(exists ? "Signed in" : "Account created & signed in")
+	async function handleAttendeePhoneAuthenticated(_signedInUser: FirebaseUser) {
+		setAuthModalError(null)
+		try {
+			await ensureTicketedProfile()
+			setAuthModalOpen(false)
+			toast.success("Signed in")
+		} catch (bootErr) {
+			await useAuthStore.getState().signOut().catch(() => undefined)
+			setTicketedProfile(null)
+			throw new Error(getApiErrorMessage(bootErr))
+		}
 	}
 
 	const selectedItems = useMemo(() => {
@@ -863,8 +867,8 @@ export default function TicketedEventPage({ params }: PageProps) {
 				setQuoteError(null)
 			}
 			try {
-				if (!useAttendeeProfileStore.getState().profile) {
-					await ensureAttendeeRegistered(user.email, user.displayName, user.phoneNumber)
+				if (!ticketedProfile) {
+					await ensureTicketedProfile()
 				}
 				const result = await fetchTicketedOrderQuote({
 					eventId: ticketsData.eventId,
@@ -922,7 +926,15 @@ export default function TicketedEventPage({ params }: PageProps) {
 				setQuoteLoading(false)
 			}
 		},
-		[ticketsData, accessToken, user, orderItemsPayload, ensureAttendeeRegistered, handleSessionExpired],
+		[
+			ticketsData,
+			accessToken,
+			user,
+			ticketedProfile,
+			orderItemsPayload,
+			ensureTicketedProfile,
+			handleSessionExpired,
+		],
 	)
 
 	useEffect(() => {
@@ -1248,8 +1260,8 @@ export default function TicketedEventPage({ params }: PageProps) {
 	}, [step, confirmingOrder, confirmPollTrigger, loadConfirmedTickets])
 
 	const buyerEmail =
+		ticketedProfile?.verifiedEmail ??
 		(user?.emailVerified ? user.email : null) ??
-		(profile?.emailVerified ? profile.email : null) ??
 		pendingEmailInput
 
 	async function handlePaySubmit(e: React.FormEvent) {
@@ -1312,7 +1324,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 				releasedOrderIdsRef.current.add(order.id)
 				pendingOrderRef.current = null
 				await confirmFreeOrder(order.id)
-				void useAttendeeProfileStore.getState().fetchProfile()
+				void ensureTicketedProfile().catch(() => undefined)
 				writeStoredQuantities(slug, {})
 				setPendingOrder(null)
 				payInFlightRef.current = false
@@ -1358,7 +1370,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 							razorpaySignature: response.razorpay_signature,
 							internalOrderId: order.id,
 						})
-						void useAttendeeProfileStore.getState().fetchProfile()
+						void ensureTicketedProfile().catch(() => undefined)
 						writeStoredQuantities(slug, {})
 						setPendingOrder(null)
 						await loadConfirmedTickets(order, true)
@@ -1535,9 +1547,12 @@ export default function TicketedEventPage({ params }: PageProps) {
 
 	const rawTopBarName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim()
 	const userLabel =
+		ticketedProfile?.fullName ||
 		(rawTopBarName === "Meetday User" ? "" : rawTopBarName) ||
 		user?.displayName ||
+		ticketedProfile?.verifiedEmail ||
 		user?.email ||
+		ticketedProfile?.verifiedPhone ||
 		user?.phoneNumber ||
 		null
 
@@ -1557,9 +1572,12 @@ export default function TicketedEventPage({ params }: PageProps) {
 			<TicketedTopBar
 				flowStep={flowVisualStep}
 				authLoading={authLoading}
-				userEmail={user?.email ?? user?.phoneNumber ?? null}
+				userEmail={ticketedProfile?.verifiedEmail ?? user?.email ?? ticketedProfile?.verifiedPhone ?? user?.phoneNumber ?? null}
 				userDisplayName={userLabel}
-				onOpenAuthModal={() => setAuthModalOpen(true)}
+				onOpenAuthModal={() => {
+					setAuthModalError(null)
+					setAuthModalOpen(true)
+				}}
 				onSignOut={() => void signOut()}
 			/>
 
@@ -1768,9 +1786,29 @@ export default function TicketedEventPage({ params }: PageProps) {
 										if (formError) setFormError(null)
 										if (pendingOrder) void releasePendingIfAny()
 									}}
-									onContactVerified={async () => {
+									onContactVerified={async (patch) => {
 										setFormError(null)
-										await useAttendeeProfileStore.getState().fetchProfile()
+										setTicketedProfile((prev) =>
+											prev
+												? {
+														...prev,
+														...(patch?.verifiedEmail
+															? {
+																	verifiedEmail: patch.verifiedEmail,
+																	emailVerified: true,
+																}
+															: {}),
+														...(patch?.verifiedPhone
+															? {
+																	verifiedPhone: patch.verifiedPhone,
+																	phoneVerified: true,
+																}
+															: {}),
+														...(patch?.fullName ? { fullName: patch.fullName } : {}),
+													}
+												: prev,
+										)
+										void ensureTicketedProfile().catch(() => undefined)
 									}}
 									onCouponInputChange={(val) => {
 										setCouponInput(val)
@@ -1794,7 +1832,11 @@ export default function TicketedEventPage({ params }: PageProps) {
 			<TicketedAuthModal
 				open={authModalOpen}
 				loading={googleLoading}
-				onClose={() => setAuthModalOpen(false)}
+				externalError={authModalError}
+				onClose={() => {
+					setAuthModalError(null)
+					setAuthModalOpen(false)
+				}}
 				onGoogleSignIn={() => void handleAttendeeGoogleSignIn()}
 				onPhoneAuthenticated={handleAttendeePhoneAuthenticated}
 			/>

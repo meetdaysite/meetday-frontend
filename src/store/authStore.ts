@@ -5,14 +5,14 @@ import {
 	signInWithPopup,
 	signInWithCustomToken,
 	signInWithPhoneNumber,
-	linkWithPhoneNumber,
 	RecaptchaVerifier,
 	GoogleAuthProvider,
+	type Auth,
 	type ConfirmationResult,
 	type User,
 	signOut as firebaseSignOut,
 } from "firebase/auth"
-import { auth } from "@/lib/firebase"
+import { auth, getTicketedPhoneVerifierAuth } from "@/lib/firebase"
 import { ApiError } from "@/lib/errors"
 import { useBookingStore } from "./bookingStore"
 import { useAttendeeProfileStore } from "./attendeeProfileStore"
@@ -28,7 +28,8 @@ import { useNotificationStore } from "./notificationStore"
 let _pendingPhone: string | null = null
 let _confirmationResult: ConfirmationResult | null = null
 let _recaptchaVerifier: RecaptchaVerifier | null = null
-let _pendingPhoneFlowMode: "signin" | "link" | null = null
+let _proofConfirmationResult: ConfirmationResult | null = null
+let _proofRecaptchaVerifier: RecaptchaVerifier | null = null
 
 export type LastAuthMethodRecord = {
 	method: "google" | "phone"
@@ -71,19 +72,25 @@ export function writeLastAuthMethod(method: "google" | "phone", hint?: string | 
 	}
 }
 
-function clearRecaptchaVerifier() {
-	if (_recaptchaVerifier) {
+function clearRecaptchaHandle(ref: "primary" | "proof") {
+	const current = ref === "primary" ? _recaptchaVerifier : _proofRecaptchaVerifier
+	if (current) {
 		try {
-			_recaptchaVerifier.clear()
+			current.clear()
 		} catch {
 			/* ignore */
 		}
-		_recaptchaVerifier = null
+		if (ref === "primary") _recaptchaVerifier = null
+		else _proofRecaptchaVerifier = null
 	}
 }
 
-function createRecaptchaVerifier(containerId: string): RecaptchaVerifier {
-	clearRecaptchaVerifier()
+function createRecaptchaVerifierForAuth(
+	targetAuth: Auth,
+	containerId: string,
+	ref: "primary" | "proof",
+): RecaptchaVerifier {
+	clearRecaptchaHandle(ref)
 	const container = typeof document !== "undefined" ? document.getElementById(containerId) : null
 	if (!container) {
 		throw new Error("Verification widget failed to initialize. Please refresh the page.")
@@ -91,10 +98,12 @@ function createRecaptchaVerifier(containerId: string): RecaptchaVerifier {
 	container.innerHTML = ""
 	const freshSlot = document.createElement("div")
 	container.appendChild(freshSlot)
-	_recaptchaVerifier = new RecaptchaVerifier(auth, freshSlot, {
+	const verifier = new RecaptchaVerifier(targetAuth, freshSlot, {
 		size: "invisible",
 	})
-	return _recaptchaVerifier
+	if (ref === "primary") _recaptchaVerifier = verifier
+	else _proofRecaptchaVerifier = verifier
+	return verifier
 }
 
 // Audited allow-list of identity-scoped keys (see localStorage/sessionStorage.setItem
@@ -164,9 +173,11 @@ type AuthStore = {
 	sendOtp: (phone: string, recaptchaContainerId: string) => Promise<void>
 	confirmOtp: (code: string) => Promise<string>
 	sendFirebasePhoneOtp: (phone: string, recaptchaContainerId: string) => Promise<void>
-	linkFirebasePhoneOtp: (phone: string, recaptchaContainerId: string) => Promise<void>
 	confirmFirebasePhoneOtp: (code: string) => Promise<{ idToken: string; user: User }>
 	clearFirebasePhoneOtp: () => void
+	sendTicketedPhoneProofOtp: (phone: string, recaptchaContainerId: string) => Promise<void>
+	confirmTicketedPhoneProofOtp: (code: string) => Promise<{ phoneProofToken: string; phoneNumber: string | null }>
+	clearTicketedPhoneProofOtp: () => void
 	hasPendingOtp: () => boolean
 	signInWithGoogle: () => Promise<{ idToken: string; email: string | null; displayName: string | null }>
 	signOut: () => Promise<void>
@@ -217,38 +228,17 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 
 	clearFirebasePhoneOtp: () => {
 		_confirmationResult = null
-		_pendingPhoneFlowMode = null
-		clearRecaptchaVerifier()
+		clearRecaptchaHandle("primary")
 	},
 
 	sendFirebasePhoneOtp: async (phone, recaptchaContainerId) => {
 		_confirmationResult = null
-		_pendingPhoneFlowMode = null
 		try {
-			const verifier = createRecaptchaVerifier(recaptchaContainerId)
+			const verifier = createRecaptchaVerifierForAuth(auth, recaptchaContainerId, "primary")
 			await verifier.render()
 			_confirmationResult = await signInWithPhoneNumber(auth, phone, verifier)
-			_pendingPhoneFlowMode = "signin"
 		} catch (err) {
-			clearRecaptchaVerifier()
-			throw toFriendlyAuthError(err)
-		}
-	},
-
-	linkFirebasePhoneOtp: async (phone, recaptchaContainerId) => {
-		const currentUser = auth.currentUser
-		if (!currentUser) {
-			throw new Error("Please sign in first.")
-		}
-		_confirmationResult = null
-		_pendingPhoneFlowMode = null
-		try {
-			const verifier = createRecaptchaVerifier(recaptchaContainerId)
-			await verifier.render()
-			_confirmationResult = await linkWithPhoneNumber(currentUser, phone, verifier)
-			_pendingPhoneFlowMode = "link"
-		} catch (err) {
-			clearRecaptchaVerifier()
+			clearRecaptchaHandle("primary")
 			throw toFriendlyAuthError(err)
 		}
 	},
@@ -259,16 +249,48 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
 		}
 		try {
 			const credential = await _confirmationResult.confirm(code)
-			const flowMode = _pendingPhoneFlowMode
 			_confirmationResult = null
-			_pendingPhoneFlowMode = null
-			clearRecaptchaVerifier()
+			clearRecaptchaHandle("primary")
 			const idToken = await credential.user.getIdToken(true)
 			set({ user: credential.user })
-			if (flowMode === "signin") {
-				writeLastAuthMethod("phone", credential.user.phoneNumber)
-			}
+			writeLastAuthMethod("phone", credential.user.phoneNumber)
 			return { idToken, user: credential.user }
+		} catch (err) {
+			throw toFriendlyAuthError(err)
+		}
+	},
+
+	clearTicketedPhoneProofOtp: () => {
+		_proofConfirmationResult = null
+		clearRecaptchaHandle("proof")
+	},
+
+	sendTicketedPhoneProofOtp: async (phone, recaptchaContainerId) => {
+		_proofConfirmationResult = null
+		try {
+			const verifierAuth = getTicketedPhoneVerifierAuth()
+			const verifier = createRecaptchaVerifierForAuth(verifierAuth, recaptchaContainerId, "proof")
+			await verifier.render()
+			_proofConfirmationResult = await signInWithPhoneNumber(verifierAuth, phone, verifier)
+		} catch (err) {
+			clearRecaptchaHandle("proof")
+			throw toFriendlyAuthError(err)
+		}
+	},
+
+	confirmTicketedPhoneProofOtp: async (code) => {
+		if (!_proofConfirmationResult) {
+			throw new Error("Your verification session expired. Please request a new code.")
+		}
+		try {
+			const verifierAuth = getTicketedPhoneVerifierAuth()
+			const credential = await _proofConfirmationResult.confirm(code)
+			_proofConfirmationResult = null
+			clearRecaptchaHandle("proof")
+			const phoneProofToken = await credential.user.getIdToken(true)
+			const phoneNumber = credential.user.phoneNumber
+			await firebaseSignOut(verifierAuth).catch(() => undefined)
+			return { phoneProofToken, phoneNumber }
 		} catch (err) {
 			throw toFriendlyAuthError(err)
 		}

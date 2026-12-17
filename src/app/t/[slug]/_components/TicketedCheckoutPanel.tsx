@@ -10,13 +10,12 @@ import DangerTriangleSvg from "@/icons/outlined/danger-triangle.svg"
 import TicketSaleSvg from "@/icons/filled/ticket-sale.svg"
 import TicketSvg from "@/icons/filled/ticket.svg"
 import {
-	sendEmailVerificationOtp,
-	verifyEmailVerificationOtp,
-	syncVerifiedPhone,
+	sendTicketedEmailOtp,
+	verifyTicketedEmailOtp,
+	verifyTicketedPhoneProof,
 } from "@/lib/api"
 import { formatE164Phone, isValidPhoneInput, type Country } from "@/lib/countries"
 import { getApiErrorMessage } from "@/lib/errors"
-import { auth } from "@/lib/firebase"
 import { useAuthStore } from "@/store/authStore"
 import type {
 	CreatedTicketedOrder,
@@ -65,7 +64,11 @@ interface TicketedCheckoutPanelProps {
 	onBuyerNameChange: (value: string) => void
 	onPhoneCountryChange: (country: Country) => void
 	onPhoneNumberChange: (digits: string) => void
-	onContactVerified: () => Promise<void>
+	onContactVerified: (patch?: {
+		verifiedEmail?: string
+		verifiedPhone?: string
+		fullName?: string | null
+	}) => Promise<void>
 	onCouponInputChange: (value: string) => void
 	onApplyCoupon: (e: React.FormEvent) => void
 	onSelectCoupon: (code: string) => void
@@ -108,9 +111,9 @@ export function TicketedCheckoutPanel({
 	onRetryQuote,
 	onPaySubmit,
 }: TicketedCheckoutPanelProps) {
-	const linkFirebasePhoneOtp = useAuthStore((s) => s.linkFirebasePhoneOtp)
-	const confirmFirebasePhoneOtp = useAuthStore((s) => s.confirmFirebasePhoneOtp)
-	const clearFirebasePhoneOtp = useAuthStore((s) => s.clearFirebasePhoneOtp)
+	const sendTicketedPhoneProofOtp = useAuthStore((s) => s.sendTicketedPhoneProofOtp)
+	const confirmTicketedPhoneProofOtp = useAuthStore((s) => s.confirmTicketedPhoneProofOtp)
+	const clearTicketedPhoneProofOtp = useAuthStore((s) => s.clearTicketedPhoneProofOtp)
 
 	const [phoneSending, setPhoneSending] = useState(false)
 	const [phoneOtpSentTo, setPhoneOtpSentTo] = useState<string | null>(null)
@@ -143,9 +146,9 @@ export function TicketedCheckoutPanel({
 			setPhoneOtpSentTo(null)
 			setPhoneOtp("")
 			setPhoneVerifyError(null)
-			clearFirebasePhoneOtp()
+			clearTicketedPhoneProofOtp()
 		}
-	}, [phoneVerified, clearFirebasePhoneOtp])
+	}, [phoneVerified, clearTicketedPhoneProofOtp])
 
 	useEffect(() => {
 		if (emailVerified) {
@@ -168,7 +171,7 @@ export function TicketedCheckoutPanel({
 		const e164 = formatE164Phone(phoneCountry.dialCode, phoneNationalNumber)
 		setPhoneSending(true)
 		try {
-			await linkFirebasePhoneOtp(e164, "ticketed-checkout-recaptcha")
+			await sendTicketedPhoneProofOtp(e164, "ticketed-checkout-recaptcha")
 			setPhoneOtpSentTo(e164)
 			setPhoneOtp("")
 			setPhoneResendWait(45)
@@ -188,10 +191,16 @@ export function TicketedCheckoutPanel({
 		setPhoneVerifyError(null)
 		setPhoneConfirming(true)
 		try {
-			await confirmFirebasePhoneOtp(phoneOtp)
-			await syncVerifiedPhone()
-			await onContactVerified()
-			toast.success("Phone number verified & linked!")
+			const { phoneProofToken } = await confirmTicketedPhoneProofOtp(phoneOtp)
+			const verified = await verifyTicketedPhoneProof({
+				phoneProofToken,
+				fullName: buyerName.trim() || undefined,
+			})
+			await onContactVerified({
+				verifiedPhone: verified.verifiedPhone,
+				fullName: verified.fullName,
+			})
+			toast.success("Phone number verified!")
 		} catch (err) {
 			setPhoneVerifyError(getApiErrorMessage(err))
 		} finally {
@@ -208,7 +217,7 @@ export function TicketedCheckoutPanel({
 		}
 		setEmailSending(true)
 		try {
-			const res = await sendEmailVerificationOtp(normalized)
+			const res = await sendTicketedEmailOtp(normalized)
 			setEmailOtpSentTo(normalized)
 			setEmailOtp("")
 			setEmailResendWait(res.cooldownSeconds ?? 45)
@@ -229,18 +238,16 @@ export function TicketedCheckoutPanel({
 		setEmailVerifyError(null)
 		setEmailConfirming(true)
 		try {
-			await verifyEmailVerificationOtp({
+			const verified = await verifyTicketedEmailOtp({
 				email: emailOtpSentTo,
 				otp: emailOtp,
 				fullName: buyerName.trim() || undefined,
 			})
-			if (auth.currentUser) {
-				await auth.currentUser.reload()
-				await auth.currentUser.getIdToken(true)
-				useAuthStore.getState().setUser(auth.currentUser)
-			}
-			await onContactVerified()
-			toast.success("Email address verified & linked!")
+			await onContactVerified({
+				verifiedEmail: verified.verifiedEmail,
+				fullName: verified.fullName,
+			})
+			toast.success("Email address verified!")
 		} catch (err) {
 			setEmailVerifyError(getApiErrorMessage(err))
 		} finally {
@@ -658,7 +665,7 @@ export function TicketedCheckoutPanel({
 											type="button"
 											disabled={phoneConfirming || phoneSending}
 											onClick={() => {
-												clearFirebasePhoneOtp()
+												clearTicketedPhoneProofOtp()
 												setPhoneOtpSentTo(null)
 												setPhoneOtp("")
 												setPhoneVerifyError(null)

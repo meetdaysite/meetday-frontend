@@ -38,9 +38,6 @@ export type AuthMeData = {
 	hasSpaceAccess: boolean
 	adminRole: string | null
 	attendeeProfile: unknown | null
-	emailVerified?: boolean
-	phoneVerified?: boolean
-	authProvider?: string | null
 	createdAt: string
 	updatedAt: string
 }
@@ -50,33 +47,54 @@ export async function getAuthMe(): Promise<AuthMeData> {
 	return data.data
 }
 
-export async function syncVerifiedPhone(): Promise<{ phone: string; phoneVerified: boolean }> {
-	const { data } = await apiClient.post<{
-		success: boolean
-		data: { phone: string; phoneVerified: boolean }
-	}>("/auth/sync-phone")
+export type TicketedBuyerProfile = {
+	userId: string
+	verifiedEmail: string | null
+	verifiedPhone: string | null
+	emailVerified: boolean
+	phoneVerified: boolean
+	fullName: string | null
+	savedPhoneHint: string | null
+}
+
+export async function bootstrapTicketedBuyer(fullName?: string): Promise<TicketedBuyerProfile> {
+	const { data } = await apiClient.post<{ success: boolean; data: TicketedBuyerProfile }>(
+		"/auth/ticketed/bootstrap",
+		fullName ? { fullName } : {},
+	)
 	return data.data
 }
 
-export async function sendEmailVerificationOtp(
+export async function verifyTicketedPhoneProof(payload: {
+	phoneProofToken: string
+	fullName?: string
+}): Promise<{ verifiedPhone: string; phoneVerified: boolean; fullName: string | null }> {
+	const { data } = await apiClient.post<{
+		success: boolean
+		data: { verifiedPhone: string; phoneVerified: boolean; fullName: string | null }
+	}>("/auth/ticketed/verify-phone", payload)
+	return data.data
+}
+
+export async function sendTicketedEmailOtp(
 	email: string,
 ): Promise<{ message: string; expiresInSeconds: number; cooldownSeconds: number }> {
 	const { data } = await apiClient.post<{
 		success: boolean
 		data: { message: string; expiresInSeconds: number; cooldownSeconds: number }
-	}>("/auth/email-otp/send", { email })
+	}>("/auth/ticketed/email-otp/send", { email })
 	return data.data
 }
 
-export async function verifyEmailVerificationOtp(payload: {
+export async function verifyTicketedEmailOtp(payload: {
 	email: string
 	otp: string
 	fullName?: string
-}): Promise<{ verified: boolean; email: string }> {
+}): Promise<{ verifiedEmail: string; emailVerified: boolean; fullName: string | null }> {
 	const { data } = await apiClient.post<{
 		success: boolean
-		data: { verified: boolean; email: string }
-	}>("/auth/email-otp/verify", payload)
+		data: { verifiedEmail: string; emailVerified: boolean; fullName: string | null }
+	}>("/auth/ticketed/email-otp/verify", payload)
 	return data.data
 }
 
