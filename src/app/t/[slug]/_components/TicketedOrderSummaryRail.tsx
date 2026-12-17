@@ -81,7 +81,7 @@ export function TicketedOrderSummaryRail({
 	const isFinalFree = hasSelection && (allFree || effectiveSubtotal === 0)
 
 	return (
-		<div className={`${PORTAL_CARD} p-6 sm:p-7 flex flex-col gap-5 lg:sticky lg:top-6`}>
+		<div className={`${PORTAL_CARD} p-4 sm:p-7 flex flex-col gap-5 lg:sticky lg:top-6`}>
 			{/* Header */}
 			<div className="flex items-center justify-between gap-2">
 				<h2 className="font-heading text-xl font-black text-black">Order Summary</h2>
@@ -96,7 +96,7 @@ export function TicketedOrderSummaryRail({
 					<div className="rounded-2xl border-[2px] border-dashed border-black/25 bg-slate-50 px-5 py-7 text-center">
 						<p className="text-sm font-black text-black/60">No tickets selected yet</p>
 						<p className="text-xs font-semibold text-black/45 mt-1">
-							Add tickets on the left to continue.
+							Select tickets to continue.
 						</p>
 					</div>
 				) : (

@@ -240,8 +240,8 @@ export function TicketedTierSelector({
 					)}
 				</div>
 
-				{/* Right Rail: Order Summary (desktop only; mobile uses sticky bottom bar) */}
-				<aside className="hidden lg:block lg:col-span-5 xl:col-span-4">
+				{/* Order Summary (inline below tiers on mobile, sticky right rail on desktop) */}
+				<aside className="lg:col-span-5 xl:col-span-4">
 					<TicketedOrderSummaryRail
 						selectedItems={selectedItems}
 						totalSelected={totalSelected}
