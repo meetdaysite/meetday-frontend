@@ -1,7 +1,7 @@
 "use client"
 
 import { CountrySelect } from "@/components/auth/PhoneField"
-import type { Country } from "@/lib/countries"
+import { getMaxPhoneDigits, type Country } from "@/lib/countries"
 
 interface TicketedPhoneInputProps {
 	id?: string
@@ -26,6 +26,8 @@ export function TicketedPhoneInput({
 	onNumberChange,
 	onKeyDown,
 }: TicketedPhoneInputProps) {
+	const maxDigits = getMaxPhoneDigits(country.dialCode)
+
 	return (
 		<div
 			className={`relative flex items-stretch h-11 rounded-xl border-[2px] border-black transition-all ${
@@ -36,16 +38,27 @@ export function TicketedPhoneInput({
 						: "bg-white focus-within:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]"
 			}`}
 		>
-			<CountrySelect value={country} onChange={onCountryChange} disabled={disabled} />
+			<CountrySelect
+				value={country}
+				onChange={(nextCountry) => {
+					onCountryChange(nextCountry)
+					const nextMax = getMaxPhoneDigits(nextCountry.dialCode)
+					if (nationalNumber.length > nextMax) {
+						onNumberChange(nationalNumber.slice(0, nextMax))
+					}
+				}}
+				disabled={disabled}
+			/>
 			<input
 				id={id}
 				type="tel"
 				inputMode="tel"
 				autoComplete="tel-national"
+				maxLength={maxDigits}
 				disabled={disabled}
 				readOnly={disabled}
 				value={nationalNumber}
-				onChange={(e) => onNumberChange(e.target.value.replace(/\D/g, "").slice(0, 15))}
+				onChange={(e) => onNumberChange(e.target.value.replace(/\D/g, "").slice(0, maxDigits))}
 				onKeyDown={onKeyDown}
 				placeholder={placeholder}
 				className="flex-1 min-w-0 h-full px-3 rounded-r-xl bg-transparent text-black font-semibold text-base sm:text-sm outline-none placeholder:text-black/35 tabular-nums disabled:cursor-not-allowed"

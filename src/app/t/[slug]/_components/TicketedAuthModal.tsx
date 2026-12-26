@@ -199,9 +199,17 @@ export function TicketedAuthModal({
 						}}
 					/>
 
+					{!phoneError && nationalNumber.length > 0 && !isValidPhoneInput(country.dialCode, nationalNumber) && (
+						<p className="text-[11px] font-bold text-black/55">
+							{country.dialCode === "+91"
+								? "Enter a 10-digit Indian mobile number."
+								: "Enter a valid phone number for the selected country."}
+						</p>
+					)}
+
 					<button
 						type="submit"
-						disabled={busy || !nationalNumber}
+						disabled={busy || !isValidPhoneInput(country.dialCode, nationalNumber)}
 						className={`w-full h-11 px-5 ${PORTAL_BTN_YELLOW}`}
 					>
 						{phoneSending ? "Sending OTP…" : "Send OTP"}

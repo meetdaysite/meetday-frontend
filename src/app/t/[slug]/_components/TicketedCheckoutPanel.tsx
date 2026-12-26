@@ -622,7 +622,7 @@ export function TicketedCheckoutPanel({
 								{!phoneVerified && !phoneOtpSentTo && (
 									<button
 										type="button"
-										disabled={submitting || phoneSending || !phoneNationalNumber}
+										disabled={submitting || phoneSending || !isValidPhoneInput(phoneCountry.dialCode, phoneNationalNumber)}
 										onClick={() => void handleSendPhoneVerifyOtp()}
 										className={`h-11 px-4 shrink-0 ${PORTAL_BTN_YELLOW}`}
 									>
@@ -630,6 +630,14 @@ export function TicketedCheckoutPanel({
 									</button>
 								)}
 							</div>
+
+							{!phoneVerified && !phoneOtpSentTo && !phoneVerifyError && phoneNationalNumber.length > 0 && !isValidPhoneInput(phoneCountry.dialCode, phoneNationalNumber) && (
+								<p className="text-[11px] font-bold text-black/55">
+									{phoneCountry.dialCode === "+91"
+										? "Enter a 10-digit Indian mobile number."
+										: "Enter a valid phone number for the selected country."}
+								</p>
+							)}
 
 							{!phoneVerified && phoneOtpSentTo && (
 								<div className="mt-2 rounded-2xl border-[2px] border-black bg-amber-50 p-3.5 space-y-2.5 animate-pop-in">

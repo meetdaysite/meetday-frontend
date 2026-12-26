@@ -80,8 +80,21 @@ export function TicketedOrderSummaryRail({
 	const effectiveSubtotal = activeCoupon ? activeCoupon.discountedSubtotal : estimatedSubtotal
 	const isFinalFree = hasSelection && (allFree || effectiveSubtotal === 0)
 
+	const checkoutButton = (
+		<button
+			type="button"
+			disabled={!hasSelection || loadingTiers}
+			onClick={onContinue}
+			className={`w-full h-13 px-6 ${PORTAL_BTN_YELLOW}`}
+		>
+			<span>{hasSelection ? "Proceed to Checkout" : "Select Tickets First"}</span>
+			{hasSelection && <span className="text-base font-bold">➔</span>}
+		</button>
+	)
+
 	return (
-		<div className={`${PORTAL_CARD} p-4 sm:p-7 flex flex-col gap-5 lg:sticky lg:top-6`}>
+		<div className="space-y-4 lg:sticky lg:top-6">
+			<div className={`${PORTAL_CARD} p-4 sm:p-7 flex flex-col gap-5`}>
 			{/* Header */}
 			<div className="flex items-center justify-between gap-2">
 				<h2 className="font-heading text-xl font-black text-black">Order Summary</h2>
@@ -176,15 +189,11 @@ export function TicketedOrderSummaryRail({
 				</div>
 			</div>
 
-			<button
-				type="button"
-				disabled={!hasSelection || loadingTiers}
-				onClick={onContinue}
-				className={`w-full h-13 px-6 ${PORTAL_BTN_YELLOW}`}
-			>
-				<span>{hasSelection ? "Proceed to Checkout" : "Select Tickets First"}</span>
-				{hasSelection && <span className="text-base font-bold">➔</span>}
-			</button>
+				<div className="hidden lg:block">{checkoutButton}</div>
+			</div>
+
+			{/* Mobile separate CTA below Order Summary card (matches checkout page layout) */}
+			<div className="lg:hidden">{checkoutButton}</div>
 		</div>
 	)
 }

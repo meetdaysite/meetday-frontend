@@ -1617,11 +1617,7 @@ export default function TicketedEventPage({ params }: PageProps) {
 
 			{/* Spacious full-width scrollable workspace inside the rounded-[36px] white portal card */}
 			<main ref={mainRef} className="flex-1 lg:overflow-y-auto px-3.5 sm:px-8 lg:px-12 py-4 sm:py-8 lg:py-10">
-				<div
-					className={`w-full max-w-[1440px] mx-auto space-y-5 sm:space-y-8 ${
-						flowVisualStep === "tickets" && totalSelected > 0 ? "pb-28 lg:pb-12" : "pb-8 lg:pb-12"
-					}`}
-				>
+				<div className="w-full max-w-[1440px] mx-auto space-y-5 sm:space-y-8 pb-8 lg:pb-12">
 					{eventError ? (
 						<div className="border-[3px] border-black bg-red-50 rounded-[24px] p-6 text-sm font-black text-[#EE2C2C] shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
 							{eventError}

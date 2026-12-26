@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/Button"
 import { TextField } from "@/components/ui/TextField"
 import { PhoneField } from "@/components/auth/PhoneField"
 import { CityTagPicker } from "@/components/ui/CityTagPicker"
-import { DEFAULT_COUNTRY, type Country } from "@/lib/countries"
+import { DEFAULT_COUNTRY, isValidPhoneInput, type Country } from "@/lib/countries"
 
 function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
 	return (
@@ -77,7 +77,7 @@ export default function SpacesOnboardingPage() {
 		if (!lastName.trim()) newErrors.lastName = "Last name is required"
 		if (!businessName.trim()) newErrors.businessName = "Business name is required"
 		if (operatingCities.length === 0) newErrors.operatingCities = "Please add at least one operating city"
-		if (!phone.trim() || phone.length < 7) newErrors.phone = "Please enter a valid phone number"
+		if (!isValidPhoneInput(country.dialCode, phone)) newErrors.phone = country.dialCode === "+91" ? "Enter a valid 10-digit phone number" : "Please enter a valid phone number"
 
 		setErrors(newErrors)
 		return Object.keys(newErrors).length === 0

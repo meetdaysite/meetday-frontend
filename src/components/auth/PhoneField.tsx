@@ -3,7 +3,7 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState } from "react"
 import * as flags from "country-flag-icons/react/3x2"
-import { COUNTRIES, DEFAULT_COUNTRY, type Country } from "@/lib/countries"
+import { COUNTRIES, DEFAULT_COUNTRY, getMaxPhoneDigits, type Country } from "@/lib/countries"
 import AltArrowDownSvg from "@/icons/outlined/alt-arrow-down.svg"
 
 // ─── CountrySelect ────────────────────────────────────────────────────────────
@@ -176,8 +176,10 @@ export function PhoneField({
 	disabled,
 	error,
 }: PhoneFieldProps) {
+	const maxDigits = getMaxPhoneDigits(country.dialCode)
+
 	function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
-		const raw = e.target.value.replace(/\D/g, "").slice(0, 15)
+		const raw = e.target.value.replace(/\D/g, "").slice(0, maxDigits)
 		onChange(raw)
 	}
 
@@ -202,13 +204,20 @@ export function PhoneField({
 			>
 				<CountrySelect
 					value={country}
-					onChange={onCountryChange ?? (() => {})}
+					onChange={(nextCountry) => {
+						onCountryChange?.(nextCountry)
+						const nextMax = getMaxPhoneDigits(nextCountry.dialCode)
+						if (value.length > nextMax) {
+							onChange(value.slice(0, nextMax))
+						}
+					}}
 					disabled={disabled}
 				/>
 
 				<input
 					type="tel"
 					inputMode="numeric"
+					maxLength={maxDigits}
 					placeholder="98765 43210"
 					value={value}
 					onChange={handleChange}

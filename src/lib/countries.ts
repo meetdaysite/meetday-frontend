@@ -265,6 +265,10 @@ export function formatE164Phone(dialCode: string, nationalNumber: string): strin
 	return digits ? `${dialCode}${digits}` : ""
 }
 
+export function getMaxPhoneDigits(dialCode: string): number {
+	return dialCode === "+91" ? 10 : 15
+}
+
 export function isValidPhoneInput(dialCode: string, nationalNumber: string): boolean {
 	const digits = nationalNumber.replace(/\D/g, "")
 	if (dialCode === "+91") {
