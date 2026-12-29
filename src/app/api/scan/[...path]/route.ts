@@ -18,11 +18,17 @@ async function proxy(req: NextRequest, path: string[]): Promise<NextResponse> {
 	const isPost = req.method === "POST"
 	const body = isPost ? await req.text() : undefined
 
+	const headers: Record<string, string> = { "Content-Type": "application/json" }
+	const authHeader = req.headers.get("authorization")
+	if (authHeader) {
+		headers["Authorization"] = authHeader
+	}
+
 	let res: Response
 	try {
 		res = await fetch(backendUrl.toString(), {
 			method: req.method,
-			headers: { "Content-Type": "application/json" },
+			headers,
 			...(body ? { body } : {}),
 		})
 	} catch {

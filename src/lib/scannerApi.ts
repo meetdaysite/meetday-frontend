@@ -1,3 +1,5 @@
+import { auth } from "@/lib/firebase"
+
 // Uses /api/scan proxy so phone browsers on local WiFi hit the same host
 // as the Next.js server, which then proxies server-side to the backend.
 const PROXY = "/api/scan"
@@ -13,11 +15,19 @@ async function request<T>(
 	const url = new URL(`${PROXY}/${segment}`, origin)
 	Object.entries(options.params ?? {}).forEach(([k, v]) => url.searchParams.set(k, v))
 
+	const headers: Record<string, string> = {}
+	if (options.body) {
+		headers["Content-Type"] = "application/json"
+	}
+	if (typeof window !== "undefined" && auth.currentUser) {
+		const idToken = await auth.currentUser.getIdToken()
+		headers["Authorization"] = `Bearer ${idToken}`
+	}
+
 	const res = await fetch(url.toString(), {
 		method: options.method ?? "GET",
-		...(options.body
-			? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(options.body) }
-			: {}),
+		headers,
+		...(options.body ? { body: JSON.stringify(options.body) } : {}),
 	})
 
 	const json = (await res.json().catch(() => ({}))) as Partial<Envelope<T>>
