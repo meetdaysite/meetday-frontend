@@ -80,7 +80,7 @@ export function ScanResultApproved({ result, onScanNext }: Props) {
 				)}
 				{result.communityName && (
 					<>
-						<DetailRow icon={<CommunityIcon />} label="Community" value={result.communityName} large />
+						<DetailRow icon={<CommunityIcon />} label={result.isPartner ? "Partner" : "Community"} value={result.communityName} large />
 						<Divider />
 					</>
 				)}

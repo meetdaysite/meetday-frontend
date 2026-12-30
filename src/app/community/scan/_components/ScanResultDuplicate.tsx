@@ -73,7 +73,7 @@ export function ScanResultDuplicate({ result, sessionData, onScanNext }: Props) 
 					)}
 					{hasTicketedDetails && result.communityName && (
 						<>
-							<DetailRow icon={<QrIcon />} label="Community" value={result.communityName} large />
+							<DetailRow icon={<QrIcon />} label={result.isPartner ? "Partner" : "Community"} value={result.communityName} large />
 							<Divider />
 						</>
 					)}

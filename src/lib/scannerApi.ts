@@ -79,6 +79,7 @@ export type LookupResult = {
 	orderStatus: string
 	attendeeName?: string | null
 	communityName?: string | null
+	isPartner?: boolean
 	items: CheckInLookupItem[]
 }
 
@@ -103,6 +104,7 @@ export type CheckInActionResult = {
 	gateName?: string | null
 	attendeeName?: string | null
 	communityName?: string | null
+	isPartner?: boolean
 	order: CheckInOrderView | null
 }
 
@@ -116,6 +118,7 @@ export type ScanResult =
 			attendeeName?: string | null
 			ticketType?: string | null
 			communityName?: string | null
+			isPartner?: boolean
 			gateName?: string | null
 	  }
 	| {
@@ -134,6 +137,7 @@ export type ScanResult =
 			bookingCode: string | null
 			attendeeName?: string | null
 			communityName?: string | null
+			isPartner?: boolean
 	  }
 	| { status: "INVALID"; message?: string }
 
@@ -150,6 +154,7 @@ export function toScanResult(
 			attendeeName: data.attendeeName ?? null,
 			ticketType: data.order?.ticketType ?? null,
 			communityName: data.communityName ?? null,
+			isPartner: data.isPartner ?? false,
 			gateName: data.gateName ?? null,
 		}
 	}
@@ -172,6 +177,7 @@ export function toScanResult(
 		bookingCode: order?.bookingCode ?? null,
 		attendeeName: data.attendeeName ?? null,
 		communityName: data.communityName ?? null,
+		isPartner: data.isPartner ?? false,
 	}
 }
 

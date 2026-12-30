@@ -169,7 +169,7 @@ export function ScanManual({ sessionData, token, onResult, onBack }: Props) {
 									)}
 									{result.communityName && (
 										<p className="text-sm font-semibold text-text-secondary">
-											Community: {result.communityName}
+											{result.isPartner ? "Partner" : "Community"}: {result.communityName}
 										</p>
 									)}
 								</div>
