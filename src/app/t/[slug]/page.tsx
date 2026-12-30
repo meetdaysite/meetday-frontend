@@ -665,10 +665,19 @@ export default function TicketedEventPage({ params }: PageProps) {
 			userInteractedCartRef.current = true
 		}
 
-		const maxOrder =
+		const baseMaxOrder =
 			ticketsData.remainingCap !== null
 				? Math.min(ticketsData.maxQuantityPerOrder, ticketsData.remainingCap)
 				: ticketsData.maxQuantityPerOrder
+		const maxOrder = ticketsData.isComplimentary ? Math.min(baseMaxOrder, 2) : baseMaxOrder
+
+		if (delta > 0 && ticketsData.isComplimentary) {
+			const currentTotal = Object.values(quantities).reduce((sum, q) => sum + q, 0)
+			if (currentTotal + delta > 2) {
+				toast.error("Only 2 tickets are allowed per person for partner passes")
+				return
+			}
+		}
 
 		setQuantities((prev) => {
 			const current = prev[tierId] ?? 0
@@ -854,9 +863,13 @@ export default function TicketedEventPage({ params }: PageProps) {
 	])
 
 	const effectiveMaxOrder = ticketsData
-		? ticketsData.remainingCap !== null
-			? Math.min(ticketsData.maxQuantityPerOrder, ticketsData.remainingCap)
-			: ticketsData.maxQuantityPerOrder
+		? (() => {
+				const base =
+					ticketsData.remainingCap !== null
+						? Math.min(ticketsData.maxQuantityPerOrder, ticketsData.remainingCap)
+						: ticketsData.maxQuantityPerOrder
+				return ticketsData.isComplimentary ? Math.min(base, 2) : base
+			})()
 		: 10
 
 	const loadServerQuote = useCallback(
