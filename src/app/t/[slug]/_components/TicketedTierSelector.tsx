@@ -70,7 +70,7 @@ export function TicketedTierSelector({
 							</div>
 							<div className="min-w-0">
 								<p className="text-[10px] font-black uppercase tracking-wider text-black/50">
-									Community Pass
+									{ticketsData.isPartner || ticketsData.isComplimentary ? "Free Passes" : "Community Pass"}
 								</p>
 								<p className="font-heading text-base sm:text-lg font-black text-black truncate">
 									{ticketsData.communityName}
@@ -178,9 +178,9 @@ export function TicketedTierSelector({
 											{/* Price & Stepper Controls — uniform width & aligned column across all tiers */}
 											<div className="flex items-center justify-between gap-4 pt-4 sm:pt-0 border-t-2 sm:border-t-0 sm:border-l-2 border-black/10 sm:pl-6 sm:w-[248px] shrink-0">
 												<div className="flex-1 min-w-0 sm:text-right">
-													{tier.isFree || tier.price === 0 ? (
-														<span className="inline-flex items-center px-3 py-1 rounded-full bg-[#16A34A] border-[2px] border-black text-xs font-black text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
-															FREE
+													{ticketsData.isComplimentary || tier.isFree || tier.price === 0 ? (
+														<span className="inline-flex items-center justify-center whitespace-nowrap px-3.5 py-1 rounded-full bg-[#16A34A] border-[2px] border-black text-xs font-black tracking-wide text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
+															FREE PASS
 														</span>
 													) : (
 														<p className="font-heading text-2xl font-black text-[#EE2C2C] tabular-nums">
@@ -246,6 +246,7 @@ export function TicketedTierSelector({
 						estimatedSubtotal={estimatedSubtotal}
 						activeCoupon={activeCoupon}
 						nextLockedCoupon={nextLockedCoupon}
+						isComplimentary={Boolean(ticketsData.isComplimentary)}
 						loadingTiers={loadingTiers}
 						onContinue={onStartPurchase}
 					/>

@@ -548,14 +548,22 @@ export function TicketedCheckoutPanel({
 
 						<div className="space-y-1.5">
 							<label className="block text-xs font-black uppercase tracking-wider text-black">
-								Community Code
+								{ticketsData.isPartner || ticketsData.isComplimentary ? "Partner Name" : "Community Code"}
 							</label>
 							<input
 								type="text"
 								readOnly
 								disabled
-								value={verifiedCommunityCode || ticketsData.communityName}
-								className={`${PORTAL_INPUT} font-mono font-black tracking-wider`}
+								value={
+									ticketsData.isPartner || ticketsData.isComplimentary
+										? ticketsData.communityName
+										: verifiedCommunityCode || ticketsData.communityName
+								}
+								className={`${PORTAL_INPUT} ${
+									ticketsData.isPartner || ticketsData.isComplimentary
+										? "font-bold"
+										: "font-mono font-black tracking-wider"
+								}`}
 							/>
 						</div>
 					</div>

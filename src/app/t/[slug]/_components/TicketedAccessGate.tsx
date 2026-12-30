@@ -39,7 +39,7 @@ export function TicketedAccessGate({
 				</div>
 				<div className="space-y-1.5">
 					<h2 className="font-heading text-xl sm:text-3xl font-black text-black leading-tight">
-						Enter Community <span className="text-[#EE2C2C]">Access Code</span>
+						Enter Community / Partner <span className="text-[#EE2C2C]">Access Code</span>
 					</h2>
 					<p className="text-xs sm:text-base font-semibold text-black/60 leading-relaxed">
 						Use the exclusive code shared by your organizer to view passes and pricing.
@@ -54,7 +54,7 @@ export function TicketedAccessGate({
 						htmlFor="community-code-input"
 						className="block text-xs font-black uppercase tracking-wider text-black"
 					>
-						Community Code
+						Community Code / Partner Code
 					</label>
 					<input
 						id="community-code-input"

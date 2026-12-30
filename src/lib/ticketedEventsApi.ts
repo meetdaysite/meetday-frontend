@@ -23,6 +23,8 @@ export type VerifyCommunityCodeResponse = {
 	expiresAt: string
 	expiresInSeconds: number
 	communityName: string
+	isPartner?: boolean
+	isComplimentary?: boolean
 }
 
 export type TicketedEventTier = {
@@ -50,6 +52,8 @@ export type TicketedEventTicketsResponse = {
 	eventId: string
 	slug: string
 	communityName: string
+	isPartner?: boolean
+	isComplimentary?: boolean
 	remainingCap: number | null
 	maxQuantityPerOrder: number
 	expiresAt: string

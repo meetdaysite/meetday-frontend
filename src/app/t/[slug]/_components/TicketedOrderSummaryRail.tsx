@@ -62,6 +62,7 @@ interface TicketedOrderSummaryRailProps {
 	estimatedSubtotal: number
 	activeCoupon?: EvaluatedCouponMatch | null
 	nextLockedCoupon?: LockedCouponHint | null
+	isComplimentary?: boolean
 	loadingTiers: boolean
 	onContinue: () => void
 }
@@ -72,13 +73,18 @@ export function TicketedOrderSummaryRail({
 	estimatedSubtotal,
 	activeCoupon = null,
 	nextLockedCoupon = null,
+	isComplimentary = false,
 	loadingTiers,
 	onContinue,
 }: TicketedOrderSummaryRailProps) {
 	const hasSelection = totalSelected > 0
 	const allFree = hasSelection && selectedItems.every((i) => i.tier.isFree || i.tier.price === 0)
-	const effectiveSubtotal = activeCoupon ? activeCoupon.discountedSubtotal : estimatedSubtotal
-	const isFinalFree = hasSelection && (allFree || effectiveSubtotal === 0)
+	const effectiveSubtotal = isComplimentary
+		? 0
+		: activeCoupon
+			? activeCoupon.discountedSubtotal
+			: estimatedSubtotal
+	const isFinalFree = hasSelection && (isComplimentary || allFree || effectiveSubtotal === 0)
 
 	const checkoutButton = (
 		<button
@@ -125,7 +131,7 @@ export function TicketedOrderSummaryRail({
 								<div className="flex items-start justify-between gap-2">
 									<span className="text-sm font-black text-black truncate">{tier.name}</span>
 									<span className="text-sm font-black text-black shrink-0 tabular-nums">
-										{tier.isFree || tier.price === 0 ? (
+										{isComplimentary || tier.isFree || tier.price === 0 ? (
 											<span className="text-[10px] font-black text-white bg-[#16A34A] border border-black px-2 py-0.5 rounded-full">
 												FREE
 											</span>
@@ -135,7 +141,7 @@ export function TicketedOrderSummaryRail({
 									</span>
 								</div>
 								<span className="text-xs font-semibold text-black/55 tabular-nums">
-									{quantity} × {tier.isFree || tier.price === 0 ? "Free" : formatInr(tier.price)}
+									{quantity} × {isComplimentary || tier.isFree || tier.price === 0 ? "Free" : formatInr(tier.price)}
 								</span>
 							</div>
 						</div>
@@ -143,7 +149,7 @@ export function TicketedOrderSummaryRail({
 				)}
 			</div>
 
-			{hasSelection && !activeCoupon && nextLockedCoupon && (
+			{hasSelection && !isComplimentary && !activeCoupon && nextLockedCoupon && (
 				<div className="rounded-2xl border-[2px] border-dashed border-black/30 bg-amber-50/70 px-3.5 py-2 text-[11px] font-bold text-amber-900">
 					Add items worth <span className="font-black">{formatInr(nextLockedCoupon.shortfall)}</span> more to unlock{" "}
 					<span className="font-mono font-black">{nextLockedCoupon.coupon.code}</span> (
@@ -152,7 +158,21 @@ export function TicketedOrderSummaryRail({
 			)}
 
 			<div className="border-t-2 border-black/10 pt-4 space-y-2.5 text-sm">
-				{hasSelection && activeCoupon && (
+				{hasSelection && isComplimentary && estimatedSubtotal > 0 && (
+					<>
+						<div className="flex items-center justify-between text-black/65 font-semibold">
+							<span>Base Price</span>
+							<span className="font-black text-black/50 line-through tabular-nums">
+								{formatInr(estimatedSubtotal)}
+							</span>
+						</div>
+						<div className="flex items-center justify-between text-emerald-700 font-bold">
+							<span>Partner Pass (100% Off)</span>
+							<span className="tabular-nums">-{formatInr(estimatedSubtotal)}</span>
+						</div>
+					</>
+				)}
+				{hasSelection && !isComplimentary && activeCoupon && (
 					<>
 						<div className="flex items-center justify-between text-black/65 font-semibold">
 							<span>Base Price</span>
@@ -170,12 +190,14 @@ export function TicketedOrderSummaryRail({
 				)}
 				<div
 					className={`flex items-baseline justify-between gap-2${
-						hasSelection && activeCoupon ? " pt-2.5 border-t-2 border-black/10" : ""
+						hasSelection && (activeCoupon || (isComplimentary && estimatedSubtotal > 0))
+							? " pt-2.5 border-t-2 border-black/10"
+							: ""
 					}`}
 				>
 					<div>
 						<span className="block text-sm font-black uppercase tracking-wider text-black">
-							{activeCoupon ? "Total" : "Subtotal"}
+							{activeCoupon || isComplimentary ? "Total" : "Subtotal"}
 						</span>
 						{hasSelection && !isFinalFree && (
 							<span className="block text-[10px] font-bold text-black/45">

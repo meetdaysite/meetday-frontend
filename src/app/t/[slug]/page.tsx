@@ -862,6 +862,27 @@ export default function TicketedEventPage({ params }: PageProps) {
 	const loadServerQuote = useCallback(
 		async (couponToValidate?: string | null, opts?: { fallbackOnAutoRejected?: boolean }) => {
 			if (!ticketsData || !accessToken || !user || orderItemsPayload.length === 0) return null
+			if (ticketsData.isComplimentary) {
+				const freeQuote = {
+					valid: true,
+					subtotal: estimatedSubtotal,
+					discountAmount: estimatedSubtotal,
+					discountType: "PERCENTAGE" as const,
+					discountValue: 100,
+					netSubtotal: 0,
+					platformFee: 0,
+					taxAmount: 0,
+					totalAmount: 0,
+					gstRate: 0,
+					gstMode: "INCLUSIVE" as const,
+					couponCode: null,
+					couponDescription: "Complimentary Partner Pass (100% Off)",
+				}
+				setQuote(freeQuote)
+				setQuoteError(null)
+				setCouponError(null)
+				return freeQuote
+			}
 			setQuoteLoading(true)
 			if (!couponToValidate) {
 				setQuoteError(null)
